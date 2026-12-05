@@ -18,10 +18,27 @@ PORT = server.PORT
 
 
 def port_open(port: int) -> bool:
+    """只测 TCP 连通 —— 仅用于"等端口就绪"。"""
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.5):
             return True
     except OSError:
+        return False
+
+
+def app_alive(port: int) -> bool:
+    """确认端口上真的是 AppProxy。
+
+    只测 TCP 是不够的：端口被别的进程占着时 TCP 也通，
+    界面会加载出一个连不上的页面（表现为黑屏）。问一句 /api/ping 才作准。
+    """
+    import json as _json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/ping", timeout=2) as r:
+            return _json.loads(r.read()).get("app") == "appproxy"
+    except Exception:                                  # noqa: BLE001
         return False
 
 
@@ -62,9 +79,23 @@ def ensure_daemon() -> None:
 def main() -> None:
     import webview
 
-    if not port_open(PORT):
-        server.serve(PORT, block=False)
-        time.sleep(0.25)
+    if not app_alive(PORT):
+        try:
+            server.serve(PORT, block=False)
+        except OSError as e:
+            # 端口被别的进程占着：不弹黑窗口，直接说清楚
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                f"端口 {PORT} 被占用，AppProxy 无法启动界面。\n\n"
+                "请先关掉已有的 AppProxy 实例（任务管理器里结束 AppProxy.exe），再重试。",
+                "AppProxy", 0x10)
+            return
+        # 等服务真的就绪（并且确认是本程序在应答）
+        for _ in range(80):
+            if app_alive(PORT):
+                break
+            time.sleep(0.1)
     # 自动发现放后台：先让界面出来，探到端口再刷新，别让朋友对着白屏等
     import threading
     threading.Thread(target=server.bootstrap, daemon=True).start()
@@ -83,7 +114,7 @@ def main() -> None:
         width=1280,
         height=820,
         min_size=(1180, 720),
-        background_color="#0A0D0F",
+        background_color="#F2F3F1",
         text_select=False,
     )
     webview.start(debug=False)

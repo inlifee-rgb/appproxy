@@ -321,6 +321,9 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/probe":
             port = int(q.get("port", ["7897"])[0])
             return self._json(asdict(core.probe_port(port)))
+        if p == "/api/ping":
+            return self._json({"ok": True, "app": "appproxy", "version": core_version()})
+
         if p == "/api/update":
             from app import update
             return self._json(update.check())
