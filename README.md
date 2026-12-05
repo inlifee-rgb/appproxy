@@ -72,6 +72,31 @@ AppProxy 就做这一件事：给指定的 exe 传 `--proxy-server`（或环境�
 > 检查为什么分两条通道：策略文件走 `raw.githubusercontent.com`（无速率限制、可被 CDN 缓存），
 > 版本号走 GitHub API（未认证只有 60 次/小时）。职责分开，策略不会因为限流而失效。
 
+## 手动检查更新
+
+**点顶栏的版本号**（`v0.5.1`）即可检查：
+
+- 检查中 → 底部轻提示
+- 已是最新 → 提示 `已是最新版本 vX.Y.Z`
+- 有新版 → 直接弹对话框（不是只亮徽标）
+- 检查失败 → 提示具体原因（无 Release / 网络 / 未配置仓库）
+
+徽标「有新版本」只在确实存在新版时出现，不会常驻占位。
+
+## 发布时必查的一件事
+
+**上传附件可能被截断**（实测遇到一次：本地 18.2MB，GitHub 上只有 13.8MB，
+而 asset 状态仍显示 `uploaded`）。所以每次发布后必须核对：
+
+```bash
+# 本地
+python -c "import hashlib;print(hashlib.sha256(open('AppProxy.exe','rb').read()).hexdigest())"
+# 远端
+gh release view vX.Y.Z --json assets --jq '.assets[] | "\(.name) \(.size)"'
+```
+
+体积必须和本地一致。附件旁边会同时上传 `AppProxy.exe.sha256` 供用户校验。
+
 ## 配置仓库
 
 `config.json` 填上仓库，更新检查才生效：
