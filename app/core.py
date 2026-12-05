@@ -59,13 +59,15 @@ def inject_kind(exe_name: str) -> str:
     return "hijack"  # 未知 = 需要驱动劫持，MVP 不覆盖
 
 
-def build_command(exe_path: str, port: int | None) -> list[str]:
+def build_command(exe_path: str, port: int | None,
+                  host: str = "127.0.0.1", ptype: str = "http") -> list[str]:
     """返回实际要执行的命令行。界面写的必须和这里完全一致。"""
     kind = inject_kind(Path(exe_path).name)
+    scheme = "socks5" if ptype == "socks5" else "http"
     if port is None or kind == "hijack":
         return [exe_path]
     if kind == "chromium":
-        return [exe_path, f"--proxy-server=http://127.0.0.1:{port}"]
+        return [exe_path, f"--proxy-server={scheme}://{host}:{port}"]
     if kind == "jvm":
         return [
             exe_path,
@@ -75,14 +77,14 @@ def build_command(exe_path: str, port: int | None) -> list[str]:
     return [exe_path]
 
 
-def build_env(port: int | None) -> dict[str, str]:
+def build_env(port: int | None, host: str = "127.0.0.1", ptype: str = "http") -> dict[str, str]:
     env = dict(os.environ)
     if port is None:
         for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
                   "http_proxy", "https_proxy", "all_proxy"):
             env.pop(k, None)
         return env
-    url = f"http://127.0.0.1:{port}"
+    url = f"{'socks5' if ptype == 'socks5' else 'http'}://{host}:{port}"
     for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
               "http_proxy", "https_proxy", "all_proxy"):
         env[k] = url
@@ -232,7 +234,8 @@ class LaunchResult:
     message: str = ""
 
 
-def launch_with_outlet(exe_path: str, port: int | None, kill_existing: bool = True) -> LaunchResult:
+def launch_with_outlet(exe_path: str, port: int | None, kill_existing: bool = True,
+                       host: str = "127.0.0.1", ptype: str = "http") -> LaunchResult:
     """带注入参数启动。Chromium 系必须先退干净，否则新参数会被已有实例吞掉。"""
     if not Path(exe_path).exists():
         return LaunchResult(False, message=f"exe 不存在：{exe_path}")
@@ -251,9 +254,9 @@ def launch_with_outlet(exe_path: str, port: int | None, kill_existing: bool = Tr
                 break
             time.sleep(0.25)
 
-    cmd = build_command(exe_path, port)
+    cmd = build_command(exe_path, port, host, ptype)
     try:
-        subprocess.Popen(cmd, env=build_env(port), cwd=str(Path(exe_path).parent),
+        subprocess.Popen(cmd, env=build_env(port, host, ptype), cwd=str(Path(exe_path).parent),
                          creationflags=0x08000000)
     except OSError as e:
         return LaunchResult(False, command=" ".join(cmd), message=f"启动失败：{e}")

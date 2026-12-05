@@ -73,7 +73,11 @@ def snapshot_cached():
 
 def load_config() -> dict:
     with CONFIG.open(encoding="utf-8") as f:
-        return json.load(f)
+        cfg = json.load(f)
+    from app import outlets as om
+    if om.normalize(cfg):                     # 旧配置补 host / type / user / pass / kind
+        save_config(cfg)
+    return cfg
 
 
 def bootstrap() -> None:
@@ -85,11 +89,17 @@ def bootstrap() -> None:
     cfg = load_config()
     changed = False
 
-    usable = [o for o in cfg.get("outlets", []) if _tcp_ok(o["port"])]
-    if not usable:
+    from app import outlets as om
+    manual = [o for o in cfg.get("outlets", []) if o.get("kind") == "manual"]
+    usable = [o for o in cfg.get("outlets", [])
+              if _tcp_ok(om.probe_target(o)[1], om.probe_target(o)[0])]
+    # 手动加的出口（住宅代理等）永远不覆盖；只在池子里根本没有可用本地端口时才自动发现
+    if not usable and not manual:
         found = core.autodetect_outlets()
         if found:
-            cfg["outlets"] = found + [o for o in cfg.get("outlets", []) if o["port"] not in {f["port"] for f in found}]
+            kept = [o for o in cfg.get("outlets", [])
+                    if o["port"] not in {f["port"] for f in found}]
+            cfg["outlets"] = found + kept
             changed = True
 
     have = {a["id"]: a for a in cfg.get("apps", [])}
@@ -161,10 +171,21 @@ def build_state() -> dict:
             "evidence": asdict(ev) if ev else None,
         })
     # 出口：只做 TCP 快探，延迟另由 /api/probe 触发，避免每次刷新都打外网
+    from app import outlets as outlets_mod
     outlets = []
     for o in cfg["outlets"]:
-        pr = core.probe_port(o["port"]) if False else None   # 占位：不做同步外网探测
-        outlets.append({**o, "tcp": _tcp_ok(o["port"])})
+        host, pport = outlets_mod.probe_target(o)
+        eff = outlets_mod.effective(cfg, o)
+        outlets.append({
+            **o,
+            "ok": _tcp_ok(pport, host),
+            "tcp": _tcp_ok(pport, host),
+            "addr": outlets_mod.describe(o),
+            "useHost": (eff or {}).get("host"),
+            "usePort": (eff or {}).get("port"),
+            "viaRelay": (eff or {}).get("viaRelay", False),
+            "scheme": (eff or {}).get("scheme"),
+        })
     return {
         "apps": apps,
         "outlets": outlets,
@@ -183,10 +204,10 @@ def core_version() -> str:
         return "0.0.0"
 
 
-_tcp_cache: dict[int, tuple[float, bool]] = {}
+_tcp_cache: dict[tuple, tuple[float, bool]] = {}
 
 
-def _tcp_ok(port: int, ttl: float = 10.0) -> bool:
+def _tcp_ok(port: int, host: str = "127.0.0.1", ttl: float = 10.0) -> bool:
     """带缓存的端口探测。
 
     未监听的端口每次要等满超时（4 个出口里 3 个是死的 ⇒ 每次 1.8 秒），
@@ -194,15 +215,16 @@ def _tcp_ok(port: int, ttl: float = 10.0) -> bool:
     """
     import socket
     now = time.time()
-    hit = _tcp_cache.get(port)
+    key = (host, port)
+    hit = _tcp_cache.get(key)
     if hit and now - hit[0] < ttl:
         return hit[1]
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+        with socket.create_connection((host, port), timeout=0.2):
             ok = True
     except OSError:
         ok = False
-    _tcp_cache[port] = (now, ok)
+    _tcp_cache[key] = (now, ok)
     return ok
 
 
@@ -335,6 +357,21 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         body = self._body()
 
+        if p == "/api/outlets/add":
+            with _lock:
+                from app import outlets as om
+                return self._json(om.add(load_config(), body))
+
+        if p == "/api/outlets/update":
+            with _lock:
+                from app import outlets as om
+                return self._json(om.update(load_config(), body.get("id") or "", body))
+
+        if p == "/api/outlets/remove":
+            with _lock:
+                from app import outlets as om
+                return self._json(om.remove(load_config(), body.get("id") or ""))
+
         if p == "/api/launch":
             with _lock:
                 cfg = load_config()
@@ -346,7 +383,12 @@ class Handler(BaseHTTPRequestHandler):
                 path = path.path if hasattr(path, "path") else (a.get("path") or "")
                 if not path:
                     return self._json({"ok": False, "message": "未配置 exe 路径"})
-                res = core.launch_with_outlet(path, o["port"] if o else None)
+                from app import outlets as om
+                eff = om.effective(cfg, o) if o else None
+                res = core.launch_with_outlet(
+                    path, (eff or {}).get("port"),
+                    host=(eff or {}).get("host", "127.0.0.1"),
+                    ptype=(eff or {}).get("scheme", "http"))
                 return self._json(asdict(res))
 
         if p == "/api/outlet":

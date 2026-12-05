@@ -105,15 +105,24 @@ def tick(once: bool = False) -> int:
             continue
 
         # fail-open：端口不通就不接管
-        if not core.probe_port(port, timeout=2.0).tcp:
-            log(f"{app['name']}：出口 {port} 不可用，跳过接管（保持原样）")
+        from app import outlets as om
+        eff = om.effective(cfg, o) if o else None
+        if not eff:
+            log(f"{app['name']}：出口不可用，跳过接管（保持原样）")
+            _last_take[app["id"]] = now
+            continue
+        thost, tport = om.probe_target(o)
+        # 本地端口先探；远程出口直接试（探测超时会把接管拖慢）
+        if thost in ("127.0.0.1", "localhost") and not core.probe_port(tport, timeout=2.0).tcp:
+            log(f"{app['name']}：出口 {tport} 不可用，跳过接管（保持原样）")
             _last_take[app["id"]] = now
             continue
 
         path = app.get("path") or fresh[0].path
-        log(f"{app['name']}：检测到裸启动 pid={fresh[0].pid} → 接管到 {port}")
+        log(f"{app['name']}：检测到裸启动 pid={fresh[0].pid} → 接管到 {eff['port']}")
         _last_take[app["id"]] = now
-        res = core.launch_with_outlet(path, port)
+        res = core.launch_with_outlet(path, eff["port"],
+                                      host=eff["host"], ptype=eff["scheme"])
         log(f"{app['name']}：{'已接管 pid=%s' % res.pids if res.ok else '接管失败 · ' + res.message}")
         acted += 1
 

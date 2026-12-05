@@ -106,6 +106,17 @@
     tip._t = setTimeout(() => { toast.className = 'upd-toast'; }, 2600);
   }
 
+  function bindSettings() {
+    const b = document.getElementById('setCheck');
+    if (b && !b.dataset.bound) {
+      b.dataset.bound = '1';
+      b.addEventListener('click', () => poll(true));
+    }
+    const sv = document.getElementById('setVer');
+    const av = document.getElementById('appVer');
+    if (sv && av) sv.textContent = av.textContent;
+  }
+
   function bindVersion() {
     const v = document.getElementById('appVer');
     if (!v || v.dataset.bound) return;
@@ -120,6 +131,7 @@
 
   function mount() {
     bindVersion();
+    bindSettings();
     const top = document.querySelector('.top');
     if (top && !top.querySelector('.upd-badge') && badge.parentNode !== top) {
       const anchor = top.querySelector('.master') || top.lastElementChild;
