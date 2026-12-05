@@ -21,3 +21,6 @@ config.json
 _*.png
 _r*.png
 *.tmp
+
+# 发布校验文件（本地生成）
+*.sha256
