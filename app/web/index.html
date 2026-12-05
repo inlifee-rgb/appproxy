@@ -243,6 +243,50 @@ body{
 .brand-cat{width:30px;height:30px;display:block;flex:none;box-sizing:border-box;
   padding:2px;border-radius:9px;background:#FFEDF4;
   box-shadow:0 1px 0 rgba(255,255,255,.9) inset,0 2px 7px -2px rgba(150,105,120,.42)}
+/* 窝：猫在窝里显示猫脸，出去了显示它的爪印（不是空框） */
+.brand-nest{position:relative;width:30px;height:30px;flex:none;display:block;
+  border-radius:9px;background:#FFEDF4;box-sizing:border-box;padding:2px;
+  box-shadow:0 1px 0 rgba(255,255,255,.9) inset,0 2px 7px -2px rgba(150,105,120,.42);
+  transition:transform .18s cubic-bezier(.2,.8,.3,1),box-shadow .18s}
+.brand-nest .brand-cat{width:100%;height:100%;display:block;border:0;background:none;
+  box-shadow:none;padding:0;border-radius:4px;transition:opacity .2s}
+.brand-hollow{position:absolute;inset:2px;width:calc(100% - 4px);height:calc(100% - 4px);
+  fill:var(--paw);opacity:0;transition:opacity .22s;pointer-events:none}
+.brand-ripple{position:absolute;inset:-6px;border-radius:12px;pointer-events:none;
+  border:1.5px solid var(--paw);opacity:0}
+.brand-nest.empty .brand-cat{opacity:0}
+.brand-nest.empty .brand-hollow{opacity:.85}
+.brand-nest.empty{box-shadow:0 1px 0 rgba(255,255,255,.9) inset,0 0 0 1px rgba(232,176,74,.18)}
+/* 拖拽靠近时的吸附高亮 */
+.brand-nest.snap{transform:scale(1.14);
+  box-shadow:0 0 0 2px var(--sig-line),0 6px 16px -6px rgba(150,105,120,.5)}
+.brand-nest.snap .brand-ripple{animation:ripplePulse .9s ease-out infinite}
+@keyframes ripplePulse{0%{opacity:.7;transform:scale(.92)}100%{opacity:0;transform:scale(1.35)}}
+/* 猫从画里钻出/钻回时的那圈波纹 */
+.brand-nest.pulse .brand-ripple{animation:rippleOnce .5s ease-out}
+@keyframes rippleOnce{0%{opacity:.9;transform:scale(.7)}100%{opacity:0;transform:scale(1.5)}}
+
+/* 拖拽中：被拎起来的姿态 */
+.kitty.dragging{cursor:grabbing;z-index:120!important;filter:drop-shadow(0 10px 14px rgba(0,0,0,.22))}
+.kitty.dragging .head{animation:none;transform:rotate(-5deg)}
+.kitty.dragging .eyes{opacity:1;animation:none}
+.kitty.dragging{transition:none}
+.kitty[data-mode="held"] .eyes{animation:blink 2.2s infinite}
+.kitty[data-mode="held"] .head{animation:sway 1.1s ease-in-out infinite}
+.kitty[data-mode="held"] .tail{animation:wag .55s ease-in-out infinite}
+@keyframes sway{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}
+/* 停驻：脚下有淡淡的落点圈 */
+.kitty.pinned .pinshadow{opacity:1}
+.pinshadow{opacity:0;transition:opacity .25s}
+
+/* 拖拽引导（只出现一次） */
+.drag-tip{position:fixed;left:50%;bottom:26px;transform:translate(-50%,10px);z-index:150;
+  padding:8px 14px;border-radius:3px;background:var(--panel-2);border:1px solid var(--line-2);
+  color:var(--txt-2);font-size:12px;box-shadow:var(--shadow);opacity:0;pointer-events:none;
+  transition:opacity .2s,transform .2s}
+.drag-tip.on{opacity:1;transform:translate(-50%,0)}
+.drag-tip b{color:var(--sig);font-weight:600}
+
 /* 爪印与猫的交接：猫钻进 logo 时爪印淡出、logo 里出现小猫头 */
 .brand .paw{transition:opacity .28s ease}
 .brand{position:relative}
@@ -312,7 +356,15 @@ body{
   <!-- ================= 顶栏 ================= -->
   <header class="top">
     <div class="brand">
-      <img class="brand-cat" src="miao-cat.svg" alt="" aria-hidden="true">
+      <span class="brand-nest" id="brandNest">
+        <img class="brand-cat" src="miao-cat.svg" alt="" aria-hidden="true">
+        <svg class="brand-hollow" viewBox="0 0 24 24" aria-hidden="true">
+          <ellipse cx="12" cy="15.4" rx="5.2" ry="4.3"/>
+          <circle cx="5.6" cy="9.1" r="2.05"/><circle cx="9.7" cy="6.4" r="2.05"/>
+          <circle cx="14.3" cy="6.4" r="2.05"/><circle cx="18.4" cy="9.1" r="2.05"/>
+        </svg>
+        <span class="brand-ripple"></span>
+      </span>
       <div>
         <b>AppProxy</b> <i class="mono" id="appVer">v0.5.0</i>
       </div>
@@ -867,6 +919,7 @@ addEventListener('resize',()=>{ if(!KIT.busy) kitBoot(); });
 /* 真实数据由 real.js 接管：/api/state 轮询，不再模拟流量 */
 renderOutlets();renderLog();render();kitBoot();kitAuto();
 </script>
+<script src="kitty-drag.js"></script>
 <script src="real.js"></script>
 <script src="update.js"></script>
 <script src="paws.js"></script>
