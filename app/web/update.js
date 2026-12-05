@@ -20,6 +20,9 @@
   badge.innerHTML = '<i></i><span>有新版本</span>';
   badge.style.display = 'none';
 
+  const toast = document.createElement('div');
+  toast.className = 'upd-toast';
+
   const mask = document.createElement('div');
   mask.className = 'upd-mask';
   mask.innerHTML = `
@@ -45,6 +48,12 @@
     border:1px solid var(--sig-line);border-radius:3px;background:var(--sig-dim);
     color:var(--sig);font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}
   .upd-badge:hover{background:var(--sig);color:var(--panel)}
+  .upd-toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,14px);z-index:300;
+    padding:8px 16px;border-radius:3px;background:var(--panel-2);border:1px solid var(--line-2);
+    color:var(--txt);font-size:12px;box-shadow:var(--shadow);opacity:0;pointer-events:none;
+    transition:opacity .18s,transform .18s}
+  .upd-toast.on{opacity:1;transform:translate(-50%,0)}
+  .upd-toast.warn{border-color:var(--bad);color:var(--bad)}
   .upd-badge i{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none;
     animation:updPulse 1.6s ease-in-out infinite}
   @keyframes updPulse{0%,100%{opacity:1}50%{opacity:.35}}
@@ -77,7 +86,40 @@
   document.head.appendChild(style);
   document.body.appendChild(mask);
 
+  // 极简 markdown：GitHub 的发布说明是 markdown，直接扔进 <pre> 会露符号
+  function md(text) {
+    const esc = (text || '').replace(/[&<>]/g,
+      c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    return esc
+      .replace(/^#{1,6}\s*(.+)$/gm,
+        '<b style="color:var(--txt)">$1</b>')
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/`([^`]+)`/g,
+        '<code style="background:var(--panel-3);padding:0 3px;border-radius:2px">$1</code>')
+      .replace(/^-\s/gm, '· ');
+  }
+
+  function tip(text, warn) {
+    toast.textContent = text;
+    toast.className = 'upd-toast on' + (warn ? ' warn' : '');
+    clearTimeout(tip._t);
+    tip._t = setTimeout(() => { toast.className = 'upd-toast'; }, 2600);
+  }
+
+  function bindVersion() {
+    const v = document.getElementById('appVer');
+    if (!v || v.dataset.bound) return;
+    v.dataset.bound = '1';
+    v.style.cursor = 'pointer';
+    v.title = '点击检查更新';
+    v.addEventListener('click', e => {
+      e.stopPropagation();
+      poll(true);
+    });
+  }
+
   function mount() {
+    bindVersion();
     const top = document.querySelector('.top');
     if (top && !top.querySelector('.upd-badge') && badge.parentNode !== top) {
       const anchor = top.querySelector('.master') || top.lastElementChild;
@@ -91,8 +133,8 @@
     mandatory = !!s.mandatory;
     document.getElementById('updVer').innerHTML =
       `当前 <b>v${s.current}</b> → 最新 <b>v${s.latest}</b>`;
-    document.getElementById('updNotes').textContent =
-      s.notes || '（这个版本没有填写更新说明）';
+    document.getElementById('updNotes').innerHTML = s.notes
+      ? md(s.notes) : '（这个版本没有填写更新说明）';
     document.getElementById('updTitle').textContent =
       mandatory ? '需要强制更新' : '发现新版本';
     document.getElementById('updLater').style.display = mandatory ? 'none' : '';
@@ -149,11 +191,21 @@
   document.getElementById('updNow').addEventListener('click', doUpdate);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 
-  async function poll() {
+  async function poll(manual) {
+    if (manual) tip('正在检查更新…');
     try {
       const r = await fetch('/api/update').then(x => x.json());
       if (!r) return;
+      if (manual && r.error && !r.hasUpdate) {
+        tip('检查失败：' + r.error, true);
+        return;
+      }
+      if (manual && !r.hasUpdate) {
+        tip(`已是最新版本 v${r.current}`);
+        return;
+      }
       if (r.hasUpdate) {
+        if (manual) { show(r); }
         badge.style.display = '';
         badge.querySelector('span').textContent = r.mandatory
           ? `必须更新 v${r.latest}` : `有新版本 v${r.latest}`;
@@ -167,7 +219,9 @@
 
   mount();
   // 启动后 4 秒查一次，之后每 6 小时一次
-  setTimeout(poll, 4000);
-  setInterval(poll, 6 * 3600 * 1000);
+  document.body.appendChild(toast);
+  if (new URLSearchParams(location.search).get('check')) setTimeout(() => poll(true), 900);
+  setTimeout(() => poll(false), 4000);
+  setInterval(() => poll(false), 6 * 3600 * 1000);
   new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
 })();

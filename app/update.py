@@ -21,7 +21,7 @@ from typing import Any
 
 import requests
 
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.5.1"
 
 DEFAULT_REPO = "inlifee-rgb/appproxy"   # 打包进 exe，用户开箱即可检查更新
 TIMEOUT = 8
