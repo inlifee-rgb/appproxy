@@ -27,6 +27,14 @@ CONFIG = paths.config_path()
 PORT = 18105
 
 _lock = threading.Lock()
+_hits: list = []          # 最近请求（诊断"页面到底有没有加载"）
+
+
+def _log_hit(path: str, ua: str = "") -> None:
+    _hits.append({"t": round(time.time(), 1), "path": path,
+                  "ua": (ua or "")[:48]})
+    if len(_hits) > 60:
+        del _hits[:-60]
 _snap = {"t": 0.0, "procs": {}, "conns": []}
 _warm_started = False
 
@@ -315,12 +323,19 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         p = u.path
+        try:
+            _log_hit(p, self.headers.get("User-Agent", ""))
+        except Exception:                              # noqa: BLE001
+            pass
 
         if p == "/api/state":
             return self._json(build_state())
         if p == "/api/probe":
             port = int(q.get("port", ["7897"])[0])
             return self._json(asdict(core.probe_port(port)))
+        if p == "/api/hits":
+            return self._json({"hits": _hits[-30:]})
+
         if p == "/api/ping":
             return self._json({"ok": True, "app": "appproxy", "version": core_version()})
 

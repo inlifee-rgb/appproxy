@@ -14,5 +14,10 @@ if __name__ == "__main__":
     if "--daemon" in sys.argv or "--tray" in sys.argv:
         from app import guard
         guard.main()
+    elif "--browser" in sys.argv:
+        # 用系统默认浏览器打开，绕开 WebView2 —— 用于判断是"服务问题"还是"渲染问题"
+        from app import shell
+        shell.open_in_browser()
     else:
-        shell.main()
+        from app import shell
+        shell.main(debug="--debug" in sys.argv)

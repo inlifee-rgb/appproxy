@@ -76,7 +76,7 @@ def ensure_daemon() -> None:
         print("守护启动失败:", e, file=sys.stderr)
 
 
-def main() -> None:
+def main(debug: bool = False) -> None:
     import webview
 
     if not app_alive(PORT):
@@ -108,6 +108,13 @@ def main() -> None:
         except Exception:                      # noqa: BLE001 自启失败不影响主功能
             pass
 
+    # WebView2 的 user data folder 必须固定：
+    #   默认每次启动都用临时目录 ⇒ 多实例会争抢、且 localStorage 每次清空
+    #   （猫的停驻位置就是靠 localStorage 记的，必须持久化）
+    from app import paths as _paths
+    store = _paths.data_dir() / "webview"
+    store.mkdir(parents=True, exist_ok=True)
+
     webview.create_window(
         "AppProxy",
         f"http://127.0.0.1:{PORT}/",
@@ -117,8 +124,56 @@ def main() -> None:
         background_color="#F2F3F1",
         text_select=False,
     )
-    webview.start(debug=False)
+    def _guard_blank() -> None:
+        """页面若没渲染出来，在窗口里给出可读的原因，而不是一块白板。"""
+        import time as _t
+        _t.sleep(4)
+        try:
+            ok = webview.windows[0].evaluate_js(
+                "!!document.getElementById('kitty') && document.readyState")
+        except Exception:                              # noqa: BLE001
+            ok = None
+        if ok:
+            return
+        try:
+            webview.windows[0].load_html(
+                "<body style='font:14px/1.8 system-ui;padding:40px;color:#4B3943;"
+                "background:#F2F3F1'><h3>界面没能加载</h3>"
+                "<p>本地服务地址 http://127.0.0.1:18105/ 没有正常返回。</p>"
+                "<p>请关闭所有 AppProxy 进程后重新打开；若仍不行，"
+                "删除 %APPDATA%\\AppProxy\\webview 再试。</p>"
+                "<p style='color:#8A969B'>AppProxy 自带本地服务，"
+                "不需要联网。</p></body>")
+        except Exception:                              # noqa: BLE001
+            pass
+
+    webview.start(_guard_blank, debug=debug, private_mode=False, storage_path=str(store))
 
 
 if __name__ == "__main__":
     main()
+
+
+def open_in_browser() -> None:
+    """在系统浏览器里打开界面（不创建 WebView2 窗口）。
+
+    用途：分辨"白板"是本地服务没起来，还是 WebView2 渲染不出来。
+    浏览器里能正常显示 ⇒ 服务与前端没问题，问题在 WebView2。
+    """
+    import webbrowser
+    if not app_alive(PORT):
+        server.serve(PORT, block=False)
+        for _ in range(80):
+            if app_alive(PORT):
+                break
+            time.sleep(0.1)
+    import threading
+    threading.Thread(target=server.bootstrap, daemon=True).start()
+    ensure_daemon()
+    webbrowser.open(f"http://127.0.0.1:{PORT}/")
+    print(f"已在浏览器打开 http://127.0.0.1:{PORT}/  （关闭此窗口即停止服务）")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
