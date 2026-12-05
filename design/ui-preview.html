@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AppProxy · 界面设计预览</title>
+<style>
+:root{
+  --bg-desktop:#05070A;
+  --bg-app:#0A0C10;
+  --bg-sidebar:#0D1015;
+  --bg-card:#12161C;
+  --bg-hover:#181D25;
+  --bg-active:#1C2330;
+  --border:#1E242E;
+  --border-strong:#2A323F;
+  --text:#E7EAF0;
+  --text-2:#98A1B0;
+  --text-3:#5E6776;
+  --accent:#5B8CFF;
+  --accent-soft:rgba(91,140,255,.14);
+  --ok:#35D39A;
+  --ok-soft:rgba(53,211,154,.14);
+  --warn:#F2B33D;
+  --danger:#FF6B6B;
+  --us:#5B8CFF; --jp:#FF6B6B; --de:#F2B33D; --sg:#35D39A;
+  --mono:"Cascadia Mono","Cascadia Code",Consolas,"Courier New",monospace;
+  --sans:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+}
+html[data-theme="light"]{
+  --bg-desktop:#DDE2EA;
+  --bg-app:#F5F7FA;
+  --bg-sidebar:#EBEEF3;
+  --bg-card:#FFFFFF;
+  --bg-hover:#F2F5F9;
+  --bg-active:#E8EEF9;
+  --border:#E0E5ED;
+  --border-strong:#CBD3DF;
+  --text:#14181F;
+  --text-2:#566072;
+  --text-3:#8A94A6;
+  --accent:#2F6BFF;
+  --accent-soft:rgba(47,107,255,.10);
+  --ok:#0E9F6B;
+  --ok-soft:rgba(14,159,107,.12);
+  --warn:#B5790C;
+  --danger:#E5484D;
+  --us:#2F6BFF; --jp:#E5484D; --de:#B5790C; --sg:#0E9F6B;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;font-family:var(--sans);font-size:13px;line-height:1.5;
+  background:var(--bg-desktop);color:var(--text);
+  display:grid;place-items:center;padding:20px;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.window{
+  position:relative;width:1180px;max-width:100%;height:768px;max-height:calc(100vh - 40px);
+  background:var(--bg-app);border:1px solid var(--border);border-radius:12px;
+  display:grid;grid-template-rows:38px minmax(0,1fr) 32px;overflow:hidden;
+}
+.titlebar{display:flex;align-items:center;gap:9px;padding-left:12px;background:var(--bg-sidebar);border-bottom:1px solid var(--border)}
+.logo{width:18px;height:18px;border-radius:5px;background:var(--accent-soft);display:grid;place-items:center}
+.brand{font-size:12.5px;font-weight:500}
+.ver{font-size:10.5px;color:var(--text-3);padding:1px 6px;border:1px solid var(--border);border-radius:999px}
+.grow{flex:1}
+.tb-btn{height:22px;padding:0 9px;border-radius:6px;font-size:11px;color:var(--text-2);display:inline-flex;align-items:center;gap:6px}
+.tb-btn:hover{background:var(--bg-hover);color:var(--text)}
+.wc{display:flex;margin-left:6px}
+.wc button{width:46px;height:38px;display:grid;place-items:center;color:var(--text-2)}
+.wc button:hover{background:var(--bg-hover);color:var(--text)}
+.wc button.close:hover{background:#E5484D;color:#fff}
+
+.body{display:grid;grid-template-columns:204px minmax(0,1fr);min-height:0}
+.sidebar{background:var(--bg-sidebar);border-right:1px solid var(--border);padding:10px 8px;display:flex;flex-direction:column;gap:2px;min-height:0}
+.nav-label{font-size:10.5px;color:var(--text-3);padding:8px 10px 4px;letter-spacing:.02em}
+.nav-item{height:34px;padding:0 10px;border-radius:8px;display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--text-2);width:100%;text-align:left}
+.nav-item:hover{background:var(--bg-hover);color:var(--text)}
+.nav-item.active{background:var(--bg-active);color:var(--text);font-weight:500}
+.nav-badge{margin-left:auto;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.engine-card{margin-top:auto;border:1px solid var(--border);border-radius:10px;padding:10px 11px;background:var(--bg-card);display:grid;gap:7px}
+.engine-row{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--text-2)}
+.dot{width:6px;height:6px;border-radius:50%;flex:none}
+.dot.ok{background:var(--ok)} .dot.off{background:var(--text-3)} .dot.warn{background:var(--warn)}
+
+.main{padding:18px 20px;min-width:0;min-height:0;overflow:auto}
+.view{display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:14px;height:100%}
+.page-head{display:flex;align-items:flex-end;gap:12px}
+.page-head h1{margin:0;font-size:18px;font-weight:500;letter-spacing:-.01em}
+.page-head p{margin:2px 0 0;font-size:12px;color:var(--text-2)}
+.btn{height:30px;padding:0 11px;border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{background:var(--bg-hover);color:var(--text);border-color:var(--border-strong)}
+.btn.primary{background:var(--accent);border-color:transparent;color:#fff;font-weight:500}
+.btn.primary:hover{filter:brightness(1.08);background:var(--accent)}
+
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.metric{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.metric .k{font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:6px}
+.metric .v{font-size:18px;font-weight:500;margin-top:3px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.metric .v small{font-size:11.5px;font-weight:400;color:var(--text-2);margin-left:5px}
+
+.content{display:grid;grid-template-columns:minmax(0,1fr) 312px;gap:14px;min-height:0}
+.panel{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel-head{display:flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-bottom:1px solid var(--border);font-size:11.5px;color:var(--text-3)}
+.panel-head .grow{flex:1}
+.search{height:24px;width:168px;padding:0 9px;border:1px solid var(--border);border-radius:7px;background:var(--bg-app);color:var(--text);font:inherit;font-size:11.5px;outline:none}
+.search::placeholder{color:var(--text-3)}
+.search:focus{border-color:var(--accent)}
+
+.cols{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1.25fr) 58px 72px 38px;gap:10px;padding:0 14px;height:28px;align-items:center;font-size:10.5px;color:var(--text-3);background:var(--bg-sidebar)}
+.list{overflow:auto;min-height:0;flex:1}
+.row{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1.25fr) 58px 72px 38px;gap:10px;align-items:center;padding:0 14px;height:50px;border-top:1px solid var(--border);cursor:pointer}
+.row:hover{background:var(--bg-hover)}
+.row.selected{background:var(--bg-active);box-shadow:inset 2px 0 0 var(--accent)}
+.app{display:flex;align-items:center;gap:10px;min-width:0}
+.appicon{width:30px;height:30px;border-radius:8px;background:var(--bg-hover);border:1px solid var(--border);display:grid;place-items:center;font-size:10px;font-weight:500;color:var(--text-2);flex:none}
+.row.selected .appicon{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+.app .nm{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app .sub{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:11.5px;font-weight:500;white-space:nowrap}
+.chip.direct{background:var(--bg-hover);color:var(--text-2)}
+.chip .dot{width:6px;height:6px}
+.chip:hover{filter:brightness(1.15)}
+.ms{font-family:var(--mono);font-size:11px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.ms.idle{color:var(--text-3)}
+.state{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2)}
+.sw{width:30px;height:17px;border-radius:9px;position:relative;transition:background .16s;flex:none;justify-self:end}
+.sw i{position:absolute;top:2px;width:13px;height:13px;border-radius:50%;transition:left .16s}
+.sw.on{background:var(--accent)} .sw.on i{left:15px;background:#fff}
+.sw.off{background:var(--border-strong)} .sw.off i{left:2px;background:var(--text-3)}
+
+.detail{padding:14px;display:flex;flex-direction:column;gap:14px;overflow:auto;min-height:0}
+.dt-title{font-size:14px;font-weight:500}
+.dt-path{font-family:var(--mono);font-size:10.5px;color:var(--text-3);word-break:break-all;margin-top:2px}
+.flow{background:var(--bg-app);border:1px solid var(--border);border-radius:10px;padding:12px 10px 10px}
+.flow svg{display:block;width:100%;height:66px}
+@keyframes dash{to{stroke-dashoffset:-20}}
+.flow .pipe{stroke:var(--accent);stroke-width:1.4;stroke-dasharray:4 6;animation:dash 1s linear infinite}
+.flow .pipe.idle{stroke:var(--text-3);animation:none;opacity:.5}
+.flow .cap{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;margin-top:4px}
+.flow .cap div{font-size:10.5px;color:var(--text-3)}
+.kv{display:grid;grid-template-columns:74px minmax(0,1fr);gap:6px 10px;font-size:11.5px}
+.kv dt{color:var(--text-3)} .kv dd{margin:0;color:var(--text-2);font-family:var(--mono);font-size:11px;word-break:break-all}
+.code{background:var(--bg-app);border:1px solid var(--border);border-radius:8px;padding:9px 10px;font-family:var(--mono);font-size:10.5px;color:var(--text-2);line-height:1.6;word-break:break-all}
+.detail-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:auto}
+
+.grid-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;align-content:start;overflow:auto;min-height:0}
+.ocard{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:14px;display:grid;gap:10px}
+.ocard .top{display:flex;align-items:center;gap:9px}
+.ocard .flag{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:10px;font-weight:500;color:#fff;flex:none}
+.ocard .nm{font-size:13px;font-weight:500}
+.ocard .node{font-size:11px;color:var(--text-3)}
+.ocard .bar{height:3px;border-radius:2px;background:var(--bg-hover);overflow:hidden}
+.ocard .bar i{display:block;height:100%;border-radius:2px}
+.ocard .meta{display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);font-family:var(--mono)}
+
+.logs{font-family:var(--mono);font-size:11px;color:var(--text-2);padding:6px 14px;overflow:auto;min-height:0}
+.logs div{display:grid;grid-template-columns:62px 58px minmax(0,1fr);gap:10px;padding:5px 0;border-bottom:1px solid var(--border)}
+.logs .t{color:var(--text-3)} .logs .lv{color:var(--text-3)} .logs .lv.ok{color:var(--ok)} .logs .lv.warn{color:var(--warn)}
+
+.set-list{display:grid;gap:1px;background:var(--border);border:1px solid var(--border);border-radius:12px;overflow:hidden;align-content:start}
+.set-row{display:flex;align-items:center;gap:14px;padding:13px 16px;background:var(--bg-card)}
+.set-row .t{font-size:12.5px;font-weight:500}
+.set-row .d{font-size:11.5px;color:var(--text-3);margin-top:1px}
+.set-row .grow{flex:1}
+
+.statusbar{display:flex;align-items:center;gap:14px;padding:0 12px;background:var(--bg-sidebar);border-top:1px solid var(--border);font-size:11px;color:var(--text-3)}
+.statusbar span{display:inline-flex;align-items:center;gap:6px}
+
+.picker{position:absolute;width:288px;background:var(--bg-card);border:1px solid var(--border-strong);border-radius:12px;overflow:hidden;z-index:20}
+.picker .ph{padding:11px 13px 9px;border-bottom:1px solid var(--border)}
+.picker .ph b{font-size:12.5px;font-weight:500;display:block}
+.picker .ph span{font-size:11px;color:var(--text-3)}
+.opt{display:flex;align-items:center;gap:10px;width:100%;padding:8px 13px;text-align:left}
+.opt:hover{background:var(--bg-hover)}
+.opt.cur{background:var(--accent-soft)}
+.opt .flag{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;font-size:9px;font-weight:500;color:#fff;flex:none}
+.opt .flag.direct{background:var(--bg-hover);color:var(--text-3)}
+.opt .o1{font-size:12px} .opt .o2{font-family:var(--mono);font-size:10.5px;color:var(--text-3)}
+.opt .grow{flex:1}
+.picker .pf{padding:9px 13px;border-top:1px solid var(--border);background:var(--bg-sidebar);font-size:11.5px;color:var(--accent);font-weight:500;display:flex;align-items:center;gap:6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<div class="window" id="win">
+
+  <header class="titlebar">
+    <div class="logo">
+      <svg width="11" height="11" viewBox="0 0 11 11" fill="none"><circle cx="5.5" cy="5.5" r="4" stroke="var(--accent)" stroke-width="1.3"/><path d="M5.5 1.5v8M1.5 5.5h8" stroke="var(--accent)" stroke-width="1.1"/></svg>
+    </div>
+    <span class="brand">AppProxy</span>
+    <span class="ver">0.1 设计稿</span>
+    <div class="grow"></div>
+    <button class="tb-btn" id="themeBtn" title="切换深浅主题">
+      <svg width="11" height="11" viewBox="0 0 11 11" fill="none"><circle cx="5.5" cy="5.5" r="3.6" stroke="currentColor" stroke-width="1.2"/></svg>
+      <span id="themeLabel">浅色</span>
+    </button>
+    <div class="wc">
+      <button title="最小化"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 5h8" stroke="currentColor" stroke-width="1"/></svg></button>
+      <button title="最大化"><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="1.5" y="1.5" width="7" height="7" stroke="currentColor" stroke-width="1"/></svg></button>
+      <button class="close" title="关闭"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2L2 8" stroke="currentColor" stroke-width="1"/></svg></button>
+    </div>
+  </header>
+
+  <div class="body">
+    <nav class="sidebar">
+      <div class="nav-label">工作区</div>
+      <button class="nav-item active" data-view="apps">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1.6" y="1.6" width="4.4" height="4.4" rx="1.1" stroke="currentColor" stroke-width="1.2"/><rect x="8" y="1.6" width="4.4" height="4.4" rx="1.1" stroke="currentColor" stroke-width="1.2"/><rect x="1.6" y="8" width="4.4" height="4.4" rx="1.1" stroke="currentColor" stroke-width="1.2"/><rect x="8" y="8" width="4.4" height="4.4" rx="1.1" stroke="currentColor" stroke-width="1.2"/></svg>
+        应用 <span class="nav-badge" id="nbApps">6</span>
+      </button>
+      <button class="nav-item" data-view="outlets">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="3" cy="7" r="1.9" stroke="currentColor" stroke-width="1.2"/><circle cx="11" cy="3.4" r="1.9" stroke="currentColor" stroke-width="1.2"/><circle cx="11" cy="10.6" r="1.9" stroke="currentColor" stroke-width="1.2"/><path d="M4.8 6.4L9.2 4.2M4.8 7.6l4.4 2.2" stroke="currentColor" stroke-width="1.2"/></svg>
+        出口池 <span class="nav-badge">4</span>
+      </button>
+      <button class="nav-item" data-view="logs">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 3.4h10M2 7h10M2 10.6h6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+        链路日志
+      </button>
+      <button class="nav-item" data-view="settings">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="2.2" stroke="currentColor" stroke-width="1.2"/><path d="M7 1.4v1.8M7 10.8v1.8M1.4 7h1.8M10.8 7h1.8M3 3l1.3 1.3M9.7 9.7L11 11M3 11l1.3-1.3M9.7 4.3L11 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+        设置
+      </button>
+
+      <div class="engine-card">
+        <div class="engine-row"><span class="dot ok"></span>注入引擎 就绪</div>
+        <div class="engine-row"><span class="dot off"></span>TUN 未启用</div>
+        <div class="engine-row"><span class="dot off"></span>系统代理 关闭</div>
+      </div>
+    </nav>
+
+    <main class="main">
+
+      <section class="view" id="view-apps">
+        <div class="page-head">
+          <div>
+            <h1>应用</h1>
+            <p>把指定程序指向指定出口，其余流量保持直连</p>
+          </div>
+          <div class="grow"></div>
+          <button class="btn">
+            <svg width="11" height="11" viewBox="0 0 11 11" fill="none"><path d="M1.5 3.5h8M1.5 5.5h8M1.5 7.5h5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+            扫描进程
+          </button>
+          <button class="btn primary">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M5 1.6v6.8M1.6 5h6.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            添加应用
+          </button>
+        </div>
+
+        <div class="metrics">
+          <div class="metric"><div class="k">受管应用</div><div class="v" id="mApps">6</div></div>
+          <div class="metric"><div class="k">运行中</div><div class="v" id="mRun">5<small>进程 37</small></div></div>
+          <div class="metric"><div class="k">可用出口</div><div class="v">4<small>全部在线</small></div></div>
+          <div class="metric"><div class="k"><span class="dot ok"></span>Clash 系统代理</div><div class="v">关闭</div></div>
+        </div>
+
+        <div class="content">
+          <div class="panel">
+            <div class="panel-head">
+              <span>已配置</span>
+              <div class="grow"></div>
+              <input class="search" id="q" placeholder="搜索应用或 exe">
+            </div>
+            <div class="cols">
+              <span>应用</span><span>出口</span><span>延迟</span><span>状态</span><span></span>
+            </div>
+            <div class="list" id="list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><span>链路</span></div>
+            <div class="detail" id="detail"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-outlets" hidden>
+        <div class="page-head">
+          <div>
+            <h1>出口池</h1>
+            <p>每个出口是一个本地端口，绑定一个固定节点</p>
+          </div>
+          <div class="grow"></div>
+          <button class="btn">从 Clash 节点导入</button>
+          <button class="btn primary">新建出口</button>
+        </div>
+        <div class="metrics">
+          <div class="metric"><div class="k">出口总数</div><div class="v">4</div></div>
+          <div class="metric"><div class="k">已挂载应用</div><div class="v">4</div></div>
+          <div class="metric"><div class="k">最低延迟</div><div class="v">71<small>ms 新加坡</small></div></div>
+          <div class="metric"><div class="k">端口占用</div><div class="v">0<small>无冲突</small></div></div>
+        </div>
+        <div class="grid-cards" id="ocards"></div>
+      </section>
+
+      <section class="view" id="view-logs" hidden>
+        <div class="page-head">
+          <div>
+            <h1>链路日志</h1>
+            <p>每个应用挂上出口、切换出口、启动与退出的记录</p>
+          </div>
+          <div class="grow"></div>
+          <button class="btn">清空</button>
+          <button class="btn">导出</button>
+        </div>
+        <div class="metrics">
+          <div class="metric"><div class="k">今日挂载</div><div class="v">12</div></div>
+          <div class="metric"><div class="k">切换出口</div><div class="v">5</div></div>
+          <div class="metric"><div class="k">失败</div><div class="v">0</div></div>
+          <div class="metric"><div class="k">引擎耗时</div><div class="v">42<small>ms</small></div></div>
+        </div>
+        <div class="panel" style="min-height:0">
+          <div class="logs" id="logs"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-settings" hidden>
+        <div class="page-head">
+          <div>
+            <h1>设置</h1>
+            <p>引擎、开机自启与外观</p>
+          </div>
+        </div>
+        <div class="set-list">
+          <div class="set-row">
+            <div><div class="t">Clash 接管方式</div><div class="d">AppProxy 只使用 Clash 的本地端口，不修改它的系统代理与 TUN</div></div>
+            <div class="grow"></div>
+            <span class="chip">只读 · 端口 7897</span>
+          </div>
+          <div class="set-row">
+            <div><div class="t">切换出口后重启进程组</div><div class="d">改动立即生效需要重启该应用的全部进程</div></div>
+            <div class="grow"></div>
+            <button class="sw on" data-sw><i></i></button>
+          </div>
+          <div class="set-row">
+            <div><div class="t">开机自启</div><div class="d">启动时自动恢复上次的应用与出口配置</div></div>
+            <div class="grow"></div>
+            <button class="sw on" data-sw><i></i></button>
+          </div>
+          <div class="set-row">
+            <div><div class="t">启用劫持引擎</div><div class="d">给不能自行设置代理的程序按进程劫持流量，需要管理员权限</div></div>
+            <div class="grow"></div>
+            <button class="sw off" data-sw><i></i></button>
+          </div>
+          <div class="set-row">
+            <div><div class="t">托盘常驻</div><div class="d">关闭窗口时最小化到托盘</div></div>
+            <div class="grow"></div>
+            <button class="sw on" data-sw><i></i></button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <footer class="statusbar">
+    <span><span class="dot ok"></span>内核 v1.19.33 在线</span>
+    <span><span class="dot ok"></span>注入引擎 就绪</span>
+    <span><span class="dot off"></span>TUN 未启用</span>
+    <span><span class="dot off"></span>系统代理 关闭</span>
+    <div class="grow"></div>
+    <span>监听 127.0.0.1 · 21101 / 21102 / 21103 / 7897</span>
+  </footer>
+
+  <div class="picker" id="picker" hidden>
+    <div class="ph"><b id="pkTitle">选择出口</b><span id="pkSub"></span></div>
+    <div id="pkOpts"></div>
+    <div class="pf">
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M5 1.6v6.8M1.6 5h6.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      新建出口 · 从 Clash 节点导入
+    </div>
+  </div>
+
+</div>
+
+<script>
+const OUTLETS = [
+  {id:'direct', label:'直连', port:null, flag:'', color:'var(--text-3)'},
+  {id:'us-la', label:'美国·洛杉矶', port:21101, flag:'US', color:'var(--us)', node:'US-LA-01', ms:128},
+  {id:'jp-tyo', label:'日本·东京', port:21102, flag:'JP', color:'var(--jp)', node:'JP-TYO-03', ms:96},
+  {id:'de-fra', label:'德国·法兰克福', port:21103, flag:'DE', color:'var(--de)', node:'DE-FRA-02', ms:214},
+  {id:'sg-follow', label:'新加坡·跟随 Clash', port:7897, flag:'SG', color:'var(--sg)', node:'新加坡直连 Hy2', ms:71}
+];
+const APPS = [
+  {id:'antigravity', name:'Antigravity', ini:'AG', exe:'Antigravity.exe', path:'C:\\Users\\Administrator\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe', procs:8, outlet:'us-la', running:true, on:true, engine:'--proxy-server'},
+  {id:'chrome', name:'Google Chrome', ini:'CH', exe:'chrome.exe', path:'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', procs:14, outlet:'direct', running:true, on:false, engine:'--proxy-server'},
+  {id:'cursor', name:'Cursor', ini:'CU', exe:'Cursor.exe', path:'C:\\Users\\Administrator\\AppData\\Local\\Programs\\cursor\\Cursor.exe', procs:6, outlet:'jp-tyo', running:false, on:true, engine:'--proxy-server'},
+  {id:'telegram', name:'Telegram', ini:'TG', exe:'Telegram.exe', path:'C:\\Users\\Administrator\\AppData\\Roaming\\Telegram Desktop\\Telegram.exe', procs:1, outlet:'us-la', running:true, on:true, engine:'--proxy-server'},
+  {id:'wxwork', name:'企业微信', ini:'WW', exe:'WXWork.exe', path:'C:\\Program Files (x86)\\WXWork\\WXWork.exe', procs:5, outlet:'direct', running:true, on:false, engine:'环境变量'},
+  {id:'steam', name:'Steam', ini:'ST', exe:'steam.exe', path:'C:\\Program Files (x86)\\Steam\\steam.exe', procs:3, outlet:'direct', running:true, on:false, engine:'劫持引擎'}
+];
+const LOGS = [
+  ['13:41:02','ok','Antigravity 已挂到 美国·洛杉矶 (127.0.0.1:21101)'],
+  ['13:41:02','ok','Antigravity 进程组已重启 · 8 个进程'],
+  ['13:38:40','ok','Telegram 已挂到 美国·洛杉矶 (127.0.0.1:21101)'],
+  ['13:35:12','ok','出口 日本·东京 测速完成 · 96 ms'],
+  ['13:30:00','warn','Cursor 未运行，配置已保存，待启动时生效'],
+  ['13:22:31','ok','出口池自检通过 · 4 个端口全部在线']
+];
+const outlet = id => OUTLETS.find(o => o.id === id) || OUTLETS[0];
+let selected = 'antigravity';
+let query = '';
+
+function renderList(){
+  const box = document.getElementById('list');
+  const items = APPS.filter(a => {
+    const q = query.trim().toLowerCase();
+    return !q || a.name.toLowerCase().includes(q) || a.exe.toLowerCase().includes(q);
+  });
+  box.innerHTML = items.map(a => {
+    const o = outlet(a.outlet);
+    const chip = o.id === 'direct'
+      ? `<span class="chip direct" data-pick="${a.id}">直连</span>`
+      : `<span class="chip" data-pick="${a.id}"><span class="dot" style="background:${o.color}"></span>${o.label}</span>`;
+    const ms = o.id === 'direct' ? '<span class="ms idle">—</span>' : `<span class="ms">${a.running ? o.ms : '—'}</span>`;
+    const st = a.running
+      ? `<span class="state"><span class="dot ok"></span>${a.procs} 进程</span>`
+      : `<span class="state"><span class="dot off"></span>未运行</span>`;
+    return `<div class="row ${a.id===selected?'selected':''}" data-row="${a.id}">
+      <div class="app">
+        <div class="appicon">${a.ini}</div>
+        <div style="min-width:0"><div class="nm">${a.name}</div><div class="sub">${a.exe}</div></div>
+      </div>
+      <div>${chip}</div>
+      <div>${ms}</div>
+      <div>${st}</div>
+      <button class="sw ${a.on?'on':'off'}" data-sw data-app="${a.id}"><i></i></button>
+    </div>`;
+  }).join('') || `<div style="padding:26px 14px;color:var(--text-3);font-size:12px">没有匹配的应用</div>`;
+}
+
+function renderDetail(){
+  const a = APPS.find(x => x.id === selected) || APPS[0];
+  const o = outlet(a.outlet);
+  const active = a.on && o.id !== 'direct' && a.running;
+  const p1 = active ? 'pipe' : 'pipe idle';
+  const p2 = o.id === 'direct' ? 'pipe idle' : (active ? 'pipe' : 'pipe idle');
+  const cmd = o.id === 'direct'
+    ? `"${a.exe}"\n# 直连，不注入任何代理参数`
+    : `"${a.exe}" \\\n  --proxy-server=http://127.0.0.1:${o.port}`;
+  document.getElementById('detail').innerHTML = `
+    <div>
+      <div class="dt-title">${a.name}</div>
+      <div class="dt-path">${a.path}</div>
+    </div>
+    <div class="flow">
+      <svg viewBox="0 0 264 66" preserveAspectRatio="none">
+        <path class="${p1}" d="M44 33 H110"/>
+        <path class="${p2}" d="M154 33 H220"/>
+      </svg>
+      <div class="cap">
+        <div>${a.procs} 进程</div>
+        <div>${o.port ? '127.0.0.1:'+o.port : '直连'}</div>
+        <div>${o.node || '本机'}</div>
+      </div>
+    </div>
+    <dl class="kv">
+      <dt>挂载方式</dt><dd>${a.engine}</dd>
+      <dt>出口</dt><dd>${o.label}</dd>
+      <dt>节点</dt><dd>${o.node || '—'}</dd>
+      <dt>延迟</dt><dd>${o.ms && a.running ? o.ms+' ms' : '—'}</dd>
+      <dt>状态</dt><dd>${a.running ? '运行中' : '未运行'}${a.on ? '' : ' · 已停用'}</dd>
+    </dl>
+    <div class="code">${cmd}</div>
+    <div class="detail-actions">
+      <button class="btn" style="justify-content:center">重启进程组</button>
+      <button class="btn" style="justify-content:center">复制命令</button>
+    </div>`;
+}
+
+function renderOutlets(){
+  document.getElementById('ocards').innerHTML = OUTLETS.filter(o => o.id !== 'direct').map(o => {
+    const used = APPS.filter(a => a.outlet === o.id).length;
+    const pct = Math.max(8, Math.min(100, Math.round(100 - o.ms/2.6)));
+    return `<div class="ocard">
+      <div class="top">
+        <div class="flag" style="background:${o.color}">${o.flag}</div>
+        <div><div class="nm">${o.label}</div><div class="node">${o.node}</div></div>
+      </div>
+      <div class="bar"><i style="width:${pct}%;background:${o.color}"></i></div>
+      <div class="meta"><span>127.0.0.1:${o.port}</span><span>${o.ms} ms</span><span>${used} 个应用</span></div>
+    </div>`;
+  }).join('');
+}
+
+function renderLogs(){
+  document.getElementById('logs').innerHTML = LOGS.map(l =>
+    `<div><span class="t">${l[0]}</span><span class="lv ${l[1]}">${l[1]==='ok'?'成功':'提示'}</span><span>${l[2]}</span></div>`
+  ).join('');
+}
+
+function openPicker(appId, anchor){
+  const a = APPS.find(x => x.id === appId);
+  const pk = document.getElementById('picker');
+  document.getElementById('pkTitle').textContent = '为 ' + a.name + ' 选择出口';
+  document.getElementById('pkSub').textContent = a.exe + ' · ' + a.procs + ' 进程';
+  document.getElementById('pkOpts').innerHTML = OUTLETS.map(o => `
+    <button class="opt ${o.id===a.outlet?'cur':''}" data-opt="${o.id}" data-app="${appId}">
+      <span class="flag ${o.id==='direct'?'direct':''}" ${o.id==='direct'?'':'style="background:'+o.color+'"'}>${o.flag||'—'}</span>
+      <span style="min-width:0"><div class="o1">${o.label}</div><div class="o2">${o.port ? '127.0.0.1:'+o.port : '不走代理'}</div></span>
+      <span class="grow"></span>
+      ${o.id===a.outlet ? '<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.4 6.2l2.4 2.4 4.8-4.8" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' : ''}
+    </button>`).join('');
+  const win = document.getElementById('win').getBoundingClientRect();
+  const r = anchor.getBoundingClientRect();
+  pk.hidden = false;
+  const h = pk.offsetHeight;
+  let top = r.bottom - win.top + 6;
+  if (top + h > win.height - 8) top = Math.max(8, r.top - win.top - h - 6);
+  pk.style.left = Math.min(r.left - win.left, win.width - 304) + 'px';
+  pk.style.top = top + 'px';
+}
+
+function closePicker(){ document.getElementById('picker').hidden = true; }
+
+document.getElementById('list').addEventListener('click', e => {
+  const pick = e.target.closest('[data-pick]');
+  if (pick){ e.stopPropagation(); openPicker(pick.dataset.pick, pick); return; }
+  const sw = e.target.closest('[data-app]');
+  if (sw){ e.stopPropagation(); const a = APPS.find(x => x.id === sw.dataset.app); a.on = !a.on; renderList(); renderDetail(); return; }
+  const row = e.target.closest('[data-row]');
+  if (row){ selected = row.dataset.row; renderList(); renderDetail(); }
+});
+
+document.getElementById('picker').addEventListener('click', e => {
+  const b = e.target.closest('[data-opt]');
+  if (!b) return;
+  const a = APPS.find(x => x.id === b.dataset.app);
+  a.outlet = b.dataset.opt;
+  if (a.outlet !== 'direct') a.on = true;
+  closePicker(); renderList(); renderDetail(); renderOutlets();
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#picker') && !e.target.closest('[data-pick]')) closePicker();
+});
+
+document.getElementById('q').addEventListener('input', e => { query = e.target.value; renderList(); });
+
+document.querySelectorAll('.nav-item').forEach(n => n.addEventListener('click', () => {
+  document.querySelectorAll('.nav-item').forEach(x => x.classList.remove('active'));
+  n.classList.add('active');
+  document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== 'view-' + n.dataset.view);
+  closePicker();
+}));
+
+document.querySelectorAll('[data-sw]').forEach(s => s.addEventListener('click', () => {
+  if (s.dataset.app) return;
+  s.classList.toggle('on'); s.classList.toggle('off');
+}));
+
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme === 'dark';
+  root.dataset.theme = dark ? 'light' : 'dark';
+  document.getElementById('themeLabel').textContent = dark ? '深色' : '浅色';
+});
+
+renderList(); renderDetail(); renderOutlets(); renderLogs();
+</script>
+</body>
+</html>

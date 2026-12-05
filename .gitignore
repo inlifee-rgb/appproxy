@@ -1,0 +1,23 @@
+# 构建产物
+build/
+dist/
+*.spec
+AppProxy.exe
+_render/
+_r2/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# 本地数据
+guard.log
+*.log
+config.json
+
+# 截图与临时
+_*.png
+_r*.png
+*.tmp

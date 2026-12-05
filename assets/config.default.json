@@ -1,0 +1,8 @@
+{
+  "outlets": [],
+  "apps": [],
+  "ui": {
+    "probeIntervalMs": 5000,
+    "failOpen": true
+  }
+}

@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AppProxy · 界面设计预览 v3</title>
+<style>
+@property --beam-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+
+:root{
+  --text:#15243c; --muted:#5f718c; --faint:#94a3b8;
+  --blue:#2563eb; --blue-deep:#1d4ed8; --blue-soft:#e9f1ff;
+  --green:#16a34a; --green-soft:#e8f7ee; --green-ink:#15803d;
+  --violet:#7c3aed; --violet-soft:#f2ebff; --violet-ink:#6d28d9;
+  --amber:#d97706; --amber-soft:#fef3c7; --amber-ink:#92400e;
+  --red:#dc2626; --red-soft:#fdeeee; --red-ink:#991b1b;
+  --glass-brd:rgba(138,166,208,.55);
+  --glass-shadow:0 6px 22px rgba(28,48,90,.10), inset 0 1px 0 rgba(255,255,255,.96);
+  --mono:"Cascadia Mono","Cascadia Code",Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;
+  --ease-out:cubic-bezier(.22,1,.36,1);
+  --ease-spring:cubic-bezier(.22,1.28,.36,1);
+  --ease-pop:cubic-bezier(.34,1.5,.5,1);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;font-family:var(--sans);font-size:13px;line-height:1.5;color:var(--text);
+  background:linear-gradient(150deg,#e4ecfa 0%,#ece9fb 46%,#e2f3f0 100%);
+  display:grid;place-items:center;padding:18px;-webkit-font-smoothing:antialiased;overflow:hidden;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+[hidden]{display:none!important}
+
+.bg-decor{position:fixed;inset:0;overflow:hidden;z-index:0;pointer-events:none}
+.bg-orb{position:absolute;border-radius:50%;filter:blur(46px);opacity:.62;will-change:transform}
+.bg-orb-a{width:560px;height:560px;left:-160px;top:-200px;background:radial-gradient(circle,#a9c9ff 0%,#bcd6ff 45%,transparent 72%);animation:drift-a 17s ease-in-out infinite alternate}
+.bg-orb-b{width:620px;height:620px;right:-220px;top:60px;background:radial-gradient(circle,#cfb9ff 0%,#dccbff 45%,transparent 72%);animation:drift-b 21s ease-in-out infinite alternate}
+.bg-orb-c{width:540px;height:540px;left:220px;bottom:-260px;background:radial-gradient(circle,#a8ecdd 0%,#bff0e4 45%,transparent 72%);animation:drift-c 19s ease-in-out infinite alternate}
+.bg-orb-d{width:420px;height:420px;right:120px;bottom:40px;background:radial-gradient(circle,#ffd6e8 0%,#ffe6f0 48%,transparent 72%);opacity:.42;animation:drift-b 24s ease-in-out infinite alternate-reverse}
+@keyframes drift-a{0%{transform:translate3d(0,0,0) scale(1)}100%{transform:translate3d(70px,52px,0) scale(1.18)}}
+@keyframes drift-b{0%{transform:translate3d(0,0,0) scale(1.1)}100%{transform:translate3d(-58px,66px,0) scale(.94)}}
+@keyframes drift-c{0%{transform:translate3d(0,0,0) scale(.96)}100%{transform:translate3d(58px,-46px,0) scale(1.2)}}
+
+.glass{
+  background:linear-gradient(135deg,rgba(255,255,255,.72),rgba(255,255,255,.50));
+  border:1px solid var(--glass-brd);box-shadow:var(--glass-shadow);
+  -webkit-backdrop-filter:blur(20px) saturate(185%);backdrop-filter:blur(20px) saturate(185%);
+}
+
+.win{position:relative;z-index:1;width:1180px;max-width:100%;height:768px;border-radius:20px;overflow:hidden;
+  display:grid;grid-template-rows:46px minmax(0,1fr);box-shadow:0 24px 70px rgba(22,42,84,.20),inset 0 1px 0 rgba(255,255,255,.95)}
+
+/* ── 标题栏 ─────────────────────────────────────────── */
+.titlebar{display:flex;align-items:center;gap:11px;padding:0 0 0 14px;border-bottom:1px solid rgba(160,185,220,.42);
+  background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.46));-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+.brand-mark{position:relative;width:30px;height:30px;flex:none;border-radius:10px;background:#f4f8ff;box-shadow:inset 0 0 0 1px #dbe7ff;display:grid;place-items:center}
+.brand-mark svg{width:17px;height:17px}
+.logo-dot{position:absolute;top:-2px;right:-2px;z-index:12;width:10px;height:10px;border-radius:50%;border:1.6px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.25);transition:background .3s,box-shadow .3s}
+.logo-dot.is-violet{background:#7c3aed;box-shadow:0 0 0 3px rgba(124,58,237,.22),0 1px 3px rgba(15,23,42,.2)}
+.logo-dot.is-green{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.22),0 1px 3px rgba(15,23,42,.2)}
+.logo-dot.is-gray{background:#94a3b8;box-shadow:0 0 0 3px rgba(148,163,184,.2),0 1px 3px rgba(15,23,42,.15)}
+.brand-title{font-size:14px;font-weight:700;letter-spacing:-.01em}
+.brand-ver{font-size:10px;font-weight:600;color:var(--blue);background:var(--blue-soft);padding:2px 7px;border-radius:999px}
+.grow{flex:1}
+
+/* ── 液态玻璃分段（主导航） ─────────────────────────── */
+.segment{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;
+  background:rgba(255,255,255,.48);border:1px solid var(--glass-brd);border-radius:13px;padding:4px;
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 3px 12px rgba(28,48,90,.05)}
+.seg-pill{position:absolute;top:4px;bottom:4px;left:4px;width:0;opacity:0;border-radius:10px;pointer-events:none;z-index:0;
+  background:linear-gradient(135deg,rgba(255,255,255,1),rgba(228,238,255,.94) 60%,rgba(214,228,255,.96));
+  border:1px solid rgba(255,255,255,.98);
+  box-shadow:inset 0 1px 0 #fff,inset 0 -2px 3px rgba(37,99,235,.11),0 5px 16px rgba(37,99,235,.22),0 0 0 1px rgba(140,178,255,.42),0 0 12px rgba(147,197,253,.30);
+  -webkit-backdrop-filter:blur(12px) saturate(160%);backdrop-filter:blur(12px) saturate(160%);
+  transform-origin:center center;transform:translateX(var(--pill-x,0px)) scale(var(--pill-sx,1),var(--pill-sy,1));
+  transition:width .38s var(--ease-out),opacity .2s;will-change:transform}
+.seg-pill.is-ready{opacity:1}
+.seg{position:relative;z-index:1;border-radius:9px;padding:6px 13px 5px;font-size:11.5px;font-weight:600;color:var(--muted);
+  display:flex;align-items:center;gap:6px;white-space:nowrap;transition:color .2s}
+.seg svg{width:14px;height:14px}
+.seg:hover{color:var(--blue)}
+.seg.is-active{color:var(--blue)}
+.seg .cnt{font-size:10px;font-weight:700;color:var(--faint);font-variant-numeric:tabular-nums}
+.seg.is-active .cnt{color:var(--blue)}
+
+.tb-right{display:flex;align-items:center;gap:2px}
+.tb-btn{width:44px;height:46px;display:grid;place-items:center;color:var(--muted);transition:background .16s,color .16s}
+.tb-btn:hover{background:rgba(255,255,255,.6);color:var(--text)}
+.tb-btn.close:hover{background:#e5484d;color:#fff}
+
+/* ── 三栏 ───────────────────────────────────────────── */
+.body{display:grid;grid-template-columns:262px minmax(0,1fr) 302px;gap:12px;padding:12px 12px 78px;min-height:0;position:relative}
+.col{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:hidden}
+.col.scroll{overflow-y:auto;padding-right:2px}
+.col::-webkit-scrollbar{width:6px}
+.col::-webkit-scrollbar-thumb{background:rgba(150,170,200,.45);border-radius:6px}
+.col::-webkit-scrollbar-track{background:transparent}
+
+/* ── 聚光卡片 ───────────────────────────────────────── */
+.spotlight{position:relative;isolation:isolate;border-radius:16px;
+  transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));
+  transition:transform .45s cubic-bezier(.2,.8,.25,1);will-change:transform}
+.spotlight > .spot-glow{position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:8;opacity:0;transition:opacity .3s ease;
+  background:radial-gradient(300px circle at var(--sx,50%) var(--sy,50%),rgba(191,219,254,.46) 0%,rgba(139,92,246,.13) 42%,transparent 72%)}
+.spotlight:hover > .spot-glow{opacity:1}
+.spotlight::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:7;opacity:0;transition:opacity .3s ease;
+  background:radial-gradient(240px circle at var(--sx,50%) var(--sy,50%),rgba(255,255,255,.95),rgba(139,92,246,.34) 42%,rgba(124,58,237,.18) 64%,transparent 82%);
+  -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.spotlight:hover::after{opacity:1}
+.spotlight > *{position:relative;z-index:4}
+
+/* ── 边缘流光 ───────────────────────────────────────── */
+.beam{position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:5;
+  background:conic-gradient(from var(--beam-angle),transparent 0deg,transparent 235deg,rgba(139,92,246,.14) 258deg,rgba(139,92,246,.66) 292deg,rgba(167,139,250,.82) 318deg,rgba(236,72,153,.55) 336deg,rgba(255,255,255,1) 348deg,transparent 362deg);
+  -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+  filter:drop-shadow(0 0 2px rgba(139,92,246,.38));animation:beam-spin 3s linear infinite}
+@keyframes beam-spin{to{--beam-angle:360deg}}
+
+/* ── 健康卡 ─────────────────────────────────────────── */
+.health{position:relative;padding:13px;border-radius:17px;transition:background .25s,border-color .25s}
+.health-ok{background:linear-gradient(132deg,rgba(243,248,255,.88) 0%,rgba(250,252,255,.70) 52%,rgba(247,244,255,.85) 100%)}
+.health-warn{background:linear-gradient(132deg,rgba(255,250,230,.9) 0%,rgba(255,253,245,.74) 100%)}
+.health-err{background:linear-gradient(132deg,rgba(255,238,238,.92) 0%,rgba(255,250,250,.74) 100%)}
+.health-off{background:linear-gradient(132deg,rgba(246,248,251,.9),rgba(255,255,255,.7))}
+.health-main{display:flex;align-items:center;gap:10px;padding-right:34px}
+.health-icon{width:34px;height:34px;flex:none;border-radius:10px;display:grid;place-items:center;color:#fff;background:var(--green);box-shadow:0 3px 8px rgba(22,163,74,.25);transition:background .3s,box-shadow .3s}
+.health-icon svg{width:19px;height:19px}
+.health-warn .health-icon{background:var(--amber);box-shadow:0 3px 8px rgba(217,119,6,.25)}
+.health-err .health-icon{background:var(--red);box-shadow:0 3px 8px rgba(220,38,38,.25)}
+.health-off .health-icon{background:var(--faint);box-shadow:none}
+.health-copy{flex:1;min-width:0}
+.health-title{font-size:16px;font-weight:700;letter-spacing:-.02em}
+.health-sub{font-size:10.5px;color:var(--muted);margin-top:3px;line-height:1.45}
+.switch{position:relative;width:46px;height:26px;flex:none;cursor:pointer}
+.switch-track{position:absolute;inset:0;border-radius:999px;background:#cbd5e1;transition:background .22s ease}
+.switch-thumb{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(15,23,42,.22);transition:transform .34s var(--ease-pop)}
+.switch.on .switch-track{background:var(--blue)}
+.switch.on .switch-thumb{transform:translateX(20px)}
+
+.verdict{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:11px;padding:7px 10px;border-radius:9px;
+  font-size:10.5px;font-weight:600;line-height:1.45;color:var(--green-ink);background:var(--green-soft)}
+.verdict.warn{color:var(--amber-ink);background:var(--amber-soft)}
+.verdict.err{color:var(--red-ink);background:var(--red-soft)}
+.verdict .lnk{flex:none;font-size:10px;font-weight:650;color:var(--blue)}
+.health-foot{display:flex;align-items:flex-end;justify-content:space-between;gap:6px;border-top:1px dashed rgba(160,185,220,.55);padding-top:10px;margin-top:11px}
+.kv{display:flex;flex-direction:column;gap:2px;min-width:0}
+.kv i{font-style:normal;font-size:9.5px;color:var(--muted)}
+.kv b{font-size:11px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.detail-open{flex:none;width:26px;height:26px;border-radius:8px;cursor:pointer;border:1px solid rgba(191,211,255,.9);background:rgba(255,255,255,.9);color:var(--blue);display:grid;place-items:center;transition:background .16s,transform .16s}
+.detail-open svg{width:13px;height:13px}
+.detail-open:hover{background:var(--blue-soft);transform:translateX(1px)}
+
+.card{padding:12px;border-radius:15px}
+.card-h{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.card-h b{font-size:11.5px;font-weight:700;color:#6b7d97;letter-spacing:.02em}
+.card-h .grow{flex:1}
+.card-h .mini{font-size:10px;font-weight:650;color:var(--blue);display:inline-flex;align-items:center;gap:4px}
+.card-h .mini svg{width:12px;height:12px}
+.card-h .mini.is-spin svg{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* 内核卡 */
+.kernel{display:flex;align-items:center;gap:10px}
+.kernel-icon{width:30px;height:30px;flex:none;border-radius:9px;display:grid;place-items:center;color:#fff;background:var(--green);box-shadow:0 2px 7px rgba(22,163,74,.22)}
+.kernel-icon svg{width:16px;height:16px}
+.kernel-copy{flex:1;min-width:0}
+.kernel-title{font-size:12px;font-weight:700}
+.kernel-sub{font-size:10px;color:var(--muted);margin-top:2px;line-height:1.4}
+.kernel-miss .kernel-icon{background:var(--amber);box-shadow:0 2px 7px rgba(217,119,6,.22)}
+.kernel-miss .kernel-title{color:var(--amber-ink)}
+.kports{display:flex;flex-wrap:wrap;gap:4px;margin-top:9px}
+.kport{font-family:var(--mono);font-size:9.5px;font-weight:600;padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.8);border:1px solid rgba(214,226,242,.95);color:var(--muted)}
+.kport.live{color:var(--green-ink);border-color:rgba(22,163,74,.4);background:rgba(236,253,245,.9)}
+
+/* 出口池速览 */
+.pool{display:grid;gap:7px}
+.pitem{display:flex;align-items:center;gap:8px}
+.pflag{width:22px;height:22px;flex:none;border-radius:7px;display:grid;place-items:center;font-size:8.5px;font-weight:700;color:#fff}
+.pname{font-size:11px;font-weight:650;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbar{width:54px;height:4px;border-radius:2px;background:rgba(255,255,255,.8);overflow:hidden;flex:none}
+.pbar i{display:block;height:100%;border-radius:2px;transition:width .5s var(--ease-out)}
+.pms{font-family:var(--mono);font-size:10px;color:var(--muted);width:42px;text-align:right;flex:none;font-variant-numeric:tabular-nums}
+
+/* ── 应用行（聚光 + 流光） ─────────────────────────── */
+.apps{display:flex;flex-direction:column;gap:9px;min-height:0}
+.app{position:relative;display:grid;grid-template-columns:172px minmax(0,1fr) 52px 48px;gap:12px;align-items:center;
+  padding:11px 13px;border-radius:15px;cursor:pointer}
+.app.sel{box-shadow:var(--glass-shadow),inset 0 0 0 1.5px rgba(124,58,237,.42)}
+.app-l{display:flex;align-items:center;gap:10px;min-width:0}
+.appicon{width:34px;height:34px;flex:none;border-radius:10px;display:grid;place-items:center;font-size:10.5px;font-weight:700;
+  background:rgba(255,255,255,.86);border:1px solid rgba(214,226,242,.95);color:#6b7d97;transition:all .25s}
+.app.on-proxy .appicon{background:linear-gradient(140deg,#f5f0ff,#fff);border-color:rgba(124,58,237,.32);color:var(--violet-ink)}
+.app.on-direct .appicon{background:linear-gradient(140deg,#ecfdf5,#fff);border-color:rgba(22,163,74,.32);color:var(--green-ink)}
+.app-nm{font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-ex{font-family:var(--mono);font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.sdot{width:8px;height:8px;border-radius:50%;flex:none;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(15,23,42,.2);transition:background .3s,box-shadow .3s}
+.sdot.violet{background:#7c3aed;box-shadow:0 0 0 3px rgba(124,58,237,.2),0 1px 3px rgba(15,23,42,.2)}
+.sdot.green{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.2),0 1px 3px rgba(15,23,42,.2)}
+.sdot.gray{background:var(--faint);box-shadow:0 1px 3px rgba(15,23,42,.15)}
+.sdot.red{background:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,.2),0 1px 3px rgba(15,23,42,.2)}
+
+/* 链路三节点 */
+.route{display:flex;align-items:stretch;gap:5px;min-width:0}
+.rnode{position:relative;flex:1;min-width:0;background:rgba(255,255,255,.82);border:1px solid rgba(232,238,247,.9);border-radius:11px;
+  padding:6px 9px 5px;box-shadow:0 2px 8px rgba(16,24,40,.035);font-size:9.5px;color:var(--muted);line-height:1.45;
+  transition:opacity .34s,filter .34s,border-color .34s,background .34s,box-shadow .34s,transform .34s var(--ease-out)}
+.rnode strong{display:block;font-size:11.5px;color:var(--text);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rnode .rcap{display:flex;align-items:center;gap:5px;padding-right:12px}
+.route.dim .rnode{opacity:.44;filter:grayscale(.7)}
+.route .rnode.is-on{opacity:1;filter:none;transform:translateY(-1px)}
+.rnode.n-proxy.is-on{border-color:rgba(124,58,237,.5);background:linear-gradient(140deg,rgba(245,240,255,.96),rgba(255,255,255,.9));box-shadow:0 4px 14px rgba(124,58,237,.16),inset 0 0 0 1px rgba(124,58,237,.12)}
+.rnode.n-proxy.is-on strong{color:var(--violet-ink)}
+.rnode.n-direct.is-on{border-color:rgba(22,163,74,.55);background:linear-gradient(140deg,rgba(236,253,245,.95),rgba(255,255,255,.9));box-shadow:0 4px 14px rgba(22,163,74,.16),inset 0 0 0 1px rgba(22,163,74,.12)}
+.rnode.n-direct.is-on strong{color:var(--green-ink)}
+.rnode.is-on::before{content:"";position:absolute;top:7px;right:8px;width:6px;height:6px;border-radius:50%;
+  background:#7c3aed;box-shadow:0 0 0 3px rgba(124,58,237,.18);animation:route-pulse 2.2s ease-in-out infinite}
+.rnode.n-direct.is-on::before{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.18)}
+@keyframes route-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.rline{width:15px;flex:none;display:grid;place-items:center;color:#a9b8cd}
+.rline svg{width:15px;height:10px;transition:color .34s}
+.route.live .rline{color:var(--violet)}
+.route.live.direct .rline{color:var(--green)}
+
+.app-ms{font-family:var(--mono);font-size:10.5px;font-weight:600;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.app-ms.idle{color:#b9c4d4}
+.app-r{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.mini-sw{position:relative;width:34px;height:20px;flex:none;cursor:pointer}
+.mini-sw .t{position:absolute;inset:0;border-radius:999px;background:#cbd5e1;transition:background .22s}
+.mini-sw .k{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.22);transition:transform .32s var(--ease-pop)}
+.mini-sw.on .t{background:var(--violet)}
+.mini-sw.on .k{transform:translateX(14px)}
+.app.on-direct .mini-sw.on .t{background:var(--green)}
+.chev{width:20px;height:20px;display:grid;place-items:center;color:#a9b8cd;transition:transform .2s,color .2s}
+.chev svg{width:12px;height:12px}
+.app:hover .chev{color:var(--blue);transform:translateX(2px)}
+
+/* ── 右栏：出口验证 / 流量 / 诊断 ─────────────────── */
+.ip-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ip-cell{min-width:0;padding:9px 10px 8px;border-radius:11px;border:1px solid rgba(232,238,247,.95);background:rgba(255,255,255,.86);box-shadow:0 2px 8px rgba(16,24,40,.035)}
+.ip-exit{border-color:#dbe7ff;background:linear-gradient(150deg,#f5f9ff 0%,#fff 70%)}
+.ip-local{border-color:#d8f0e0;background:linear-gradient(150deg,#f4fcf7 0%,#fff 70%)}
+.ip-cap{font-size:9.5px;font-weight:700;color:var(--muted);display:flex;align-items:center;gap:5px}
+.ip-exit .ip-cap{color:var(--blue-deep)}
+.ip-local .ip-cap{color:var(--green-ink)}
+.ip-val{font-size:13.5px;font-weight:700;letter-spacing:-.01em;margin-top:5px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ip-place{font-size:9.5px;color:#475569;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note{margin-top:9px;font-size:10px;line-height:1.55;color:var(--muted);padding:7px 9px;border-radius:9px;background:rgba(241,246,255,.72);border:1px solid rgba(191,211,255,.6)}
+.note b{color:var(--blue-deep);font-weight:700}
+
+.tf-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tf-cell{min-width:0;padding:9px 10px;border-radius:11px;background:rgba(255,255,255,.66);border:1px solid rgba(232,238,247,.9)}
+.tf-cap{font-size:9.5px;font-weight:700;color:var(--muted);display:flex;align-items:center;gap:6px}
+.tf-val{font-size:16px;font-weight:700;letter-spacing:-.02em;margin-top:4px;font-variant-numeric:tabular-nums}
+.tf-sub{font-size:9.5px;color:var(--muted);margin-top:2px}
+.tf-bar{display:flex;height:5px;border-radius:3px;overflow:hidden;margin-top:9px;background:rgba(255,255,255,.8)}
+.tf-bar i{display:block;height:100%;transition:width .6s var(--ease-out)}
+
+.diag{display:grid;gap:7px}
+.dg{display:flex;gap:8px;align-items:flex-start;padding:8px 9px;border-radius:10px;font-size:10.5px;line-height:1.5;
+  background:rgba(255,255,255,.7);border:1px solid rgba(232,238,247,.95)}
+.dg .ic{flex:none;width:16px;height:16px;border-radius:5px;display:grid;place-items:center;color:#fff;font-size:9px;font-weight:700;margin-top:1px}
+.dg.ok .ic{background:var(--green)} .dg.warn .ic{background:var(--amber)} .dg.err .ic{background:var(--red)} .dg.info .ic{background:var(--blue)}
+.dg b{font-weight:700}
+.dg .act{margin-left:auto;flex:none;font-size:10px;font-weight:650;color:var(--blue);white-space:nowrap}
+
+/* ── 玻璃停靠栏 ─────────────────────────────────────── */
+.dock{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:4px;padding:6px 8px;border-radius:19px;z-index:40;
+  background:rgba(255,255,255,.66);border:1px solid var(--glass-brd);
+  box-shadow:0 8px 26px rgba(24,44,86,.16),inset 0 1px 0 rgba(255,255,255,.95);
+  -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
+.dock-item{position:relative;width:38px;height:38px;flex:none;border-radius:13px;border:1px solid transparent;color:#5f718c;
+  display:grid;place-items:center;transition:transform .3s var(--ease-pop),background .2s,color .2s,box-shadow .2s;will-change:transform}
+.dock-item svg{width:19px;height:19px}
+.dock-item::after{content:attr(data-label);position:absolute;bottom:calc(100% + 9px);left:50%;white-space:nowrap;
+  transform:translateX(-50%) translateY(5px);opacity:0;pointer-events:none;font-size:10px;font-weight:650;color:var(--text);
+  padding:3px 8px;border-radius:7px;background:rgba(255,255,255,.96);border:1px solid var(--glass-brd);box-shadow:0 3px 10px rgba(28,48,90,.12);
+  transition:opacity .2s,transform .25s var(--ease-pop)}
+.dock-item:hover,.dock-item.is-near{background:rgba(255,255,255,.96);color:var(--blue);box-shadow:0 3px 10px rgba(37,99,235,.14),inset 0 0 0 1px rgba(191,211,255,.7)}
+.dock-item.is-hover{transform:translateY(-9px) scale(1.22)}
+.dock-item.is-near{transform:translateY(-4px) scale(1.09)}
+.dock-item:hover::after,.dock-item.is-hover::after{opacity:1;transform:translateX(-50%) translateY(0)}
+.dock-item:active{transform:translateY(-6px) scale(1.12)}
+.dock-hit{animation:dock-hit .9s ease-out}
+@keyframes dock-hit{0%{box-shadow:var(--glass-shadow),0 0 0 2px rgba(124,58,237,.75)}100%{box-shadow:var(--glass-shadow),0 0 0 2px rgba(124,58,237,0)}}
+
+/* ── 吉祥物 ─────────────────────────────────────────── */
+.mascot{position:absolute;top:0;left:0;width:40px;height:34px;z-index:30;pointer-events:none;user-select:none;
+  filter:drop-shadow(0 3px 4px rgba(13,40,92,.16));
+  transform:translate3d(var(--mx,300px),var(--my,90px),0) rotate(var(--mrot,0deg)) scale(var(--msc,1),var(--msy,1));will-change:transform}
+.mascot.is-jumping{filter:drop-shadow(0 9px 6px rgba(13,40,92,.24))}
+
+/* ── 点击展开放大：诊断详情 ─────────────────────────── */
+.detail-layer{position:absolute;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:22px}
+.detail-backdrop{position:absolute;inset:0;background:rgba(20,36,68,.24);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);opacity:0;transition:opacity .3s ease}
+.detail-sheet{position:relative;width:560px;max-width:100%;border-radius:20px;overflow:hidden;transform:scale(.80) translateY(18px);opacity:0;
+  transform-origin:18% 10%;transition:transform .44s var(--ease-spring),opacity .3s ease;
+  box-shadow:0 18px 50px rgba(22,42,84,.24),inset 0 1px 0 rgba(255,255,255,.95)}
+.detail-layer.is-open .detail-backdrop{opacity:1}
+.detail-layer.is-open .detail-sheet{transform:scale(1) translateY(0);opacity:1}
+.ds-head{display:flex;align-items:center;gap:10px;padding:14px 15px;border-bottom:1px solid rgba(220,232,248,.85)}
+.ds-icon{width:34px;height:34px;flex:none;border-radius:10px;color:#fff;background:linear-gradient(135deg,#3b82f6,#7c3aed);display:grid;place-items:center;box-shadow:0 3px 9px rgba(59,130,246,.3)}
+.ds-icon svg{width:18px;height:18px}
+.ds-title{font-size:14.5px;font-weight:700}
+.ds-sub{font-size:10px;color:var(--muted);margin-top:2px}
+.ds-close{flex:none;width:28px;height:28px;border-radius:9px;border:1px solid rgba(214,226,242,.9);background:rgba(255,255,255,.9);color:var(--muted);display:grid;place-items:center;transition:background .16s,color .16s}
+.ds-close svg{width:14px;height:14px}
+.ds-close:hover{background:var(--red-soft);color:var(--red)}
+.ds-body{padding:14px 15px 16px;background:rgba(255,255,255,.72)}
+.ds-hero{font-size:13px;font-weight:700;color:var(--green-ink);padding:9px 12px;border-radius:10px;background:var(--green-soft);margin-bottom:12px}
+.ds-hero.warn{color:var(--amber-ink);background:var(--amber-soft)}
+.ds-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ds-kv{padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.8);border:1px solid rgba(232,238,247,.95)}
+.ds-kv span{display:block;font-size:9.5px;color:var(--muted)}
+.ds-kv b{display:block;font-size:11.5px;margin-top:3px;word-break:break-all;font-family:var(--mono)}
+.ds-code{margin-top:10px;padding:9px 11px;border-radius:10px;background:#f7faff;border:1px solid #dbe7ff;font-family:var(--mono);font-size:10.5px;color:#334155;line-height:1.65;white-space:pre-wrap;word-break:break-all}
+.ds-tip{margin-top:11px;display:flex;align-items:center;gap:7px;font-size:10px;color:var(--muted);line-height:1.5}
+
+/* ── 出口选择浮层 ───────────────────────────────────── */
+.picker{position:absolute;width:274px;z-index:55;border-radius:15px;overflow:hidden;
+  box-shadow:0 16px 40px rgba(22,42,84,.22),inset 0 1px 0 rgba(255,255,255,.95)}
+.pk-h{padding:10px 13px 8px;border-bottom:1px solid rgba(220,232,248,.85)}
+.pk-h b{font-size:12px;font-weight:700;display:block}
+.pk-h span{font-size:10px;color:var(--muted)}
+.opt{display:flex;align-items:center;gap:9px;width:100%;padding:8px 13px;text-align:left;transition:background .14s}
+.opt:hover{background:rgba(255,255,255,.7)}
+.opt.cur{background:rgba(233,241,255,.75)}
+.opt .fl{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-size:9px;font-weight:700;color:#fff;flex:none}
+.opt .fl.d{background:rgba(255,255,255,.9);color:var(--faint);border:1px solid rgba(214,226,242,.95)}
+.opt .o1{font-size:11.5px;font-weight:650}
+.opt .o2{font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.pk-f{padding:9px 13px;border-top:1px solid rgba(220,232,248,.85);background:rgba(255,255,255,.5);font-size:10.5px;font-weight:650;color:var(--blue);display:flex;align-items:center;gap:6px}
+.pk-f svg{width:11px;height:11px}
+
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+  .spotlight{transform:none!important}
+  .beam{display:none}
+}
+</style>
+</head>
+<body>
+
+<div class="bg-decor">
+  <div class="bg-orb bg-orb-a"></div><div class="bg-orb bg-orb-b"></div>
+  <div class="bg-orb bg-orb-c"></div><div class="bg-orb bg-orb-d"></div>
+</div>
+
+<div class="win" id="win">
+
+  <header class="titlebar">
+    <div class="brand-mark">
+      <svg viewBox="0 0 17 17" fill="none"><circle cx="8.5" cy="8.5" r="6.2" stroke="#2563eb" stroke-width="1.6"/><path d="M8.5 2.3v12.4M2.3 8.5h12.4" stroke="#7c3aed" stroke-width="1.3"/></svg>
+      <span class="logo-dot is-violet" id="logoDot"></span>
+    </div>
+    <span class="brand-title">AppProxy</span>
+    <span class="brand-ver">v0.3 设计稿</span>
+
+    <div class="grow"></div>
+
+    <div class="segment liquid" id="navSeg">
+      <span class="seg-pill" id="navPill"></span>
+      <button class="seg is-active" data-view="apps">
+        <svg viewBox="0 0 14 14" fill="none"><rect x="1.6" y="1.6" width="4.4" height="4.4" rx="1.1" stroke="currentColor" stroke-width="1.3"/><rect x="8" y="1.6" width="4.4" height="4.4" rx="1.1" stroke="currentColor" stroke-width="1.3"/><rect x="1.6" y="8" width="4.4" height="4.4" rx="1.1" stroke="currentColor" stroke-width="1.3"/><rect x="8" y="8" width="4.4" height="4.4" rx="1.1" stroke="currentColor" stroke-width="1.3"/></svg>
+        应用 <span class="cnt" id="cntApps">6</span>
+      </button>
+      <button class="seg" data-view="outlets">
+        <svg viewBox="0 0 14 14" fill="none"><circle cx="3" cy="7" r="1.9" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="3.4" r="1.9" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="10.6" r="1.9" stroke="currentColor" stroke-width="1.3"/><path d="M4.8 6.4L9.2 4.2M4.8 7.6l4.4 2.2" stroke="currentColor" stroke-width="1.3"/></svg>
+        出口池 <span class="cnt">4</span>
+      </button>
+      <button class="seg" data-view="logs">
+        <svg viewBox="0 0 14 14" fill="none"><path d="M2 3.4h10M2 7h10M2 10.6h6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        链路日志
+      </button>
+      <button class="seg" data-view="settings">
+        <svg viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="2.2" stroke="currentColor" stroke-width="1.3"/><path d="M7 1.4v1.8M7 10.8v1.8M1.4 7h1.8M10.8 7h1.8M3 3l1.3 1.3M9.7 9.7L11 11M3 11l1.3-1.3M9.7 4.3L11 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        设置
+      </button>
+    </div>
+
+    <div class="grow"></div>
+
+    <div class="tb-right">
+      <button class="tb-btn" id="rescanBtn" title="重新扫描">
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M11 6.5a4.5 4.5 0 1 1-1.4-3.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M11 1.8v2.8H8.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="tb-btn" title="最小化"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 5h8" stroke="currentColor" stroke-width="1"/></svg></button>
+      <button class="tb-btn" title="最大化"><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="1.5" y="1.5" width="7" height="7" stroke="currentColor" stroke-width="1"/></svg></button>
+      <button class="tb-btn close" title="关闭"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2L2 8" stroke="currentColor" stroke-width="1"/></svg></button>
+    </div>
+  </header>
+
+  <div class="body">
+
+    <!-- 左栏 -->
+    <div class="col scroll" id="colL">
+      <section class="health health-ok glass spotlight has-beam" id="healthCard">
+        <span class="beam"></span>
+        <div class="health-main">
+          <div class="health-icon">
+            <svg viewBox="0 0 19 19" fill="none"><path d="M4 9.8l3.4 3.4L15 5.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="health-copy">
+            <div class="health-title" id="hTitle">3 个应用正在走代理</div>
+            <div class="health-sub" id="hSub">Clash 系统代理关闭 · TUN 未启用 · 4 个出口全部在线</div>
+          </div>
+          <button class="switch on" id="masterSw"><span class="switch-track"></span><span class="switch-thumb"></span></button>
+        </div>
+        <div class="verdict" id="hVerdict">
+          <span>fail-open 已开启：出口不可达时自动直连，不会断网</span>
+        </div>
+        <div class="health-foot">
+          <div class="kv"><i>内核</i><b>mihomo v1.19.33</b></div>
+          <div class="kv"><i>出口</i><b>4 / 4 在线</b></div>
+          <button class="detail-open" id="openDiag" title="诊断详情">
+            <svg viewBox="0 0 13 13" fill="none"><path d="M4.5 2.5L8.5 6.5L4.5 10.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <section class="card glass spotlight" id="kernelCard">
+        <div class="card-h"><b>代理内核</b><span class="grow"></span>
+          <button class="mini" id="rescan2"><svg viewBox="0 0 12 12" fill="none"><path d="M10.2 6a4.2 4.2 0 1 1-1.3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M10.2 1.6v2.6H7.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>重扫</button>
+        </div>
+        <div class="kernel">
+          <div class="kernel-icon"><svg viewBox="0 0 16 16" fill="none"><rect x="3" y="3" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M6 8h4M8 6v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
+          <div class="kernel-copy">
+            <div class="kernel-title">Clash Verge Rev 2.5.10</div>
+            <div class="kernel-sub">已识别 · mixed-port 7897 · 侧车进程在线</div>
+          </div>
+        </div>
+        <div class="kports">
+          <span class="kport live">7897</span><span class="kport live">21101</span>
+          <span class="kport live">21102</span><span class="kport live">21103</span>
+        </div>
+      </section>
+
+      <section class="card glass spotlight" id="poolCard">
+        <div class="card-h"><b>出口池</b><span class="grow"></span><span class="mini" style="color:var(--muted)">点击测速</span></div>
+        <div class="pool" id="pool"></div>
+      </section>
+    </div>
+
+    <!-- 中栏 -->
+    <div class="col scroll" id="colM">
+      <div class="apps" id="apps"></div>
+    </div>
+
+    <!-- 右栏 -->
+    <div class="col scroll" id="colR">
+      <section class="card glass spotlight" id="exitCard">
+        <div class="card-h"><b>出口验证</b><span class="grow"></span>
+          <button class="mini" id="probeBtn"><svg viewBox="0 0 12 12" fill="none"><path d="M10.2 6a4.2 4.2 0 1 1-1.3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M10.2 1.6v2.6H7.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>刷新</button>
+        </div>
+        <div class="ip-grid">
+          <div class="ip-cell ip-exit">
+            <div class="ip-cap"><span class="sdot violet" style="width:6px;height:6px;border-width:0"></span>代理出口</div>
+            <div class="ip-val" id="exitIp">45.76.112.9</div>
+            <div class="ip-place" id="exitPlace">美国 · 洛杉矶</div>
+          </div>
+          <div class="ip-cell ip-local">
+            <div class="ip-cap"><span class="sdot green" style="width:6px;height:6px;border-width:0"></span>本机真实</div>
+            <div class="ip-val" id="localIp">113.108.77.21</div>
+            <div class="ip-place">中国 · 深圳</div>
+          </div>
+        </div>
+        <div class="verdict" id="exitVerdict"><span>出口与本机不一致，代理通道确实生效</span></div>
+        <div class="note"><b>端口通 ≠ 应用已生效。</b>这里只证明 21101 这条通道可用；某个应用到底有没有走代理，看下面流量卡里它的字节数。</div>
+      </section>
+
+      <section class="card glass spotlight" id="trafficCard">
+        <div class="card-h"><b>流量统计</b><span class="grow"></span><span class="mini" style="color:var(--muted)">本次会话 · 本地累计</span></div>
+        <div class="tf-grid">
+          <div class="tf-cell">
+            <div class="tf-cap"><span class="sdot violet" style="width:6px;height:6px;border-width:0"></span>走代理</div>
+            <div class="tf-val" id="tfProxy">48.2 MB</div>
+            <div class="tf-sub" id="tfProxyReq">1,284 次请求</div>
+          </div>
+          <div class="tf-cell">
+            <div class="tf-cap"><span class="sdot green" style="width:6px;height:6px;border-width:0"></span>直连</div>
+            <div class="tf-val" id="tfDirect">6.1 MB</div>
+            <div class="tf-sub" id="tfDirectReq">312 次请求</div>
+          </div>
+        </div>
+        <div class="tf-bar"><i id="tfBarP" style="width:88%;background:#7c3aed"></i><i id="tfBarD" style="width:12%;background:#22c55e"></i></div>
+      </section>
+
+      <section class="card glass spotlight" id="diagCard">
+        <div class="card-h"><b>为什么没生效</b><span class="grow"></span><span class="mini" style="color:var(--muted)">可解释诊断</span></div>
+        <div class="diag" id="diag"></div>
+      </section>
+    </div>
+
+    <nav class="dock" id="dock">
+      <button class="dock-item" data-label="状态" data-target="healthCard"><svg viewBox="0 0 19 19" fill="none"><path d="M2.5 9.5h3.2l2-5 3.6 10 2-5h3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="dock-item" data-label="内核" data-target="kernelCard"><svg viewBox="0 0 19 19" fill="none"><rect x="4" y="4" width="11" height="11" rx="2.4" stroke="currentColor" stroke-width="1.6"/><path d="M7.5 9.5h4M9.5 7.5v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button class="dock-item" data-label="出口" data-target="exitCard"><svg viewBox="0 0 19 19" fill="none"><circle cx="9.5" cy="9.5" r="6.5" stroke="currentColor" stroke-width="1.6"/><path d="M3 9.5h13M9.5 3c2 2.2 2 10.8 0 13M9.5 3c-2 2.2-2 10.8 0 13" stroke="currentColor" stroke-width="1.4"/></svg></button>
+      <button class="dock-item" data-label="流量" data-target="trafficCard"><svg viewBox="0 0 19 19" fill="none"><path d="M4 14.5V9M8 14.5V4.5M12 14.5v-7M16 14.5v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <button class="dock-item" data-label="诊断" data-target="diagCard"><svg viewBox="0 0 19 19" fill="none"><circle cx="9.5" cy="9.5" r="6.5" stroke="currentColor" stroke-width="1.6"/><path d="M9.5 6v4M9.5 12.6v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <button class="dock-item" data-label="出口池" data-target="poolCard"><svg viewBox="0 0 19 19" fill="none"><circle cx="4.5" cy="9.5" r="2.4" stroke="currentColor" stroke-width="1.6"/><circle cx="14.5" cy="4.8" r="2.4" stroke="currentColor" stroke-width="1.6"/><circle cx="14.5" cy="14.2" r="2.4" stroke="currentColor" stroke-width="1.6"/><path d="M6.8 8.7l5.5-2.9M6.8 10.3l5.5 2.9" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    </nav>
+
+    <div class="mascot" id="mascot">
+      <svg viewBox="0 0 120 100" width="40" height="34">
+        <style>
+          .ap-tail{animation:ap-tail 2.4s ease-in-out infinite}
+          .ap-blink{animation:ap-blink 5.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+          .ap-wink{animation:ap-wink 5.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+          .ap-shut{opacity:0;animation:ap-shut 5.2s ease-in-out infinite}
+          .ap-breath{animation:ap-breath 3.6s ease-in-out infinite;transform-origin:60px 88px}
+          @keyframes ap-tail{0%,100%{transform:rotate(-13deg)}50%{transform:rotate(14deg)}}
+          @keyframes ap-blink{0%,29%,33%,100%{transform:scaleY(1)}31%{transform:scaleY(.08)}}
+          @keyframes ap-wink{0%,70%,78%,100%{transform:scaleY(1)}74%{transform:scaleY(.06)}}
+          @keyframes ap-shut{0%,70%,78%,100%{opacity:0}74%{opacity:1}}
+          @keyframes ap-breath{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.035)}}
+        </style>
+        <g transform="translate(28,72)"><g class="ap-tail">
+          <path d="M0 0 C-13 -3 -20 -15 -13 -24 C-9 -29 -2 -28 1 -23" fill="none" stroke="#0D285C" stroke-width="5" stroke-linecap="round"/>
+          <path d="M-13 -24 C-9 -29 -2 -28 1 -23" fill="none" stroke="#76B7FF" stroke-width="2.1" stroke-linecap="round"/>
+        </g></g>
+        <g class="ap-breath">
+          <ellipse cx="56" cy="71" rx="31" ry="15.5" fill="#fff" stroke="#0D285C" stroke-width="3.2"/>
+          <path d="M63 59 C75 60 83 67 83 75 C73 73 67 67 63 59Z" fill="#DCEBFF"/>
+          <path d="M31 80 q-7 3 -11 0 q-1 -5 4 -6 l9 -1Z" fill="#fff" stroke="#0D285C" stroke-width="2.6" stroke-linejoin="round"/>
+          <path d="M70 80 C70 89 71 94 76 94 C81 94 82 89 81 80 Z" fill="#fff" stroke="#0D285C" stroke-width="2.6" stroke-linejoin="round"/>
+          <path d="M80 81 C80 91 81 95 86 95 C91 95 92 90 91 81 Z" fill="#fff" stroke="#0D285C" stroke-width="2.4" stroke-linejoin="round"/>
+          <g transform="translate(70,43) scale(0.142) translate(-256,-250)">
+            <g stroke="#0D285C" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M103 245 C97 191 103 100 138 71 C157 58 206 112 224 132 Q256 127 288 132 C310 111 357 57 377 71 C410 99 415 191 409 245 C418 287 400 346 356 376 C302 412 210 412 156 376 C111 346 94 288 103 245 Z" fill="#FFFFFF" stroke-width="17"/>
+              <path d="M131 198 C131 159 133 120 146 104 C162 108 178 135 190 154 Z" fill="#76B7FF" stroke="none"/>
+              <path d="M381 198 C381 159 379 120 366 104 C350 108 334 135 322 154 Z" fill="#76B7FF" stroke="none"/>
+              <path d="M261 136 C289 139 301 155 328 173 C353 190 377 202 400 204 C377 223 342 214 316 202 C293 190 274 174 261 136Z" fill="#89BBFA" stroke="none"/>
+              <g class="ap-blink"><ellipse cx="202" cy="265" rx="24" ry="32" fill="#0D285C" stroke="none"/><ellipse cx="193" cy="252" rx="7" ry="10" fill="white" stroke="none"/></g>
+              <g class="ap-wink"><ellipse cx="324" cy="264" rx="23" ry="31" fill="#0D285C" stroke="none"/><ellipse cx="315" cy="251" rx="6.5" ry="9.5" fill="white" stroke="none"/></g>
+              <path class="ap-shut" d="M309 264 Q324 247 340 263" fill="none" stroke-width="12" stroke-linecap="round"/>
+              <ellipse cx="151" cy="305" rx="25" ry="13" fill="#FFB7BA" stroke="none"/>
+              <ellipse cx="363" cy="305" rx="25" ry="13" fill="#FFB7BA" stroke="none"/>
+              <path d="M247 284 Q256 279 265 284 Q256 295 247 284Z" fill="#0D285C" stroke="none"/>
+              <path d="M256 292 Q246 315 229 302 M256 292 Q268 315 285 302" fill="none" stroke-width="10"/>
+              <path d="M116 269 L72 263 M113 297 L72 313 M397 269 L440 263 M399 297 L441 313" fill="none" stroke-width="12"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </div>
+
+    <div class="detail-layer" id="detailLayer" hidden>
+      <div class="detail-backdrop" id="detailBackdrop"></div>
+      <div class="detail-sheet glass">
+        <div class="ds-head">
+          <div class="ds-icon"><svg viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="6.4" stroke="currentColor" stroke-width="1.6"/><path d="M9 5.4v4M9 11.8v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+          <div style="flex:1;min-width:0">
+            <div class="ds-title">诊断详情</div>
+            <div class="ds-sub" id="dsSub">Antigravity · antigravity.exe</div>
+          </div>
+          <button class="ds-close" id="dsClose"><svg viewBox="0 0 14 14" fill="none"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        </div>
+        <div class="ds-body">
+          <div class="ds-hero" id="dsHero">已生效 · 8 个进程全部走 127.0.0.1:21101</div>
+          <div class="ds-grid" id="dsGrid"></div>
+          <div class="ds-code" id="dsCode"></div>
+          <div class="ds-tip">
+            <svg width="13" height="13" viewBox="0 0 13 13" fill="none" style="flex:none"><circle cx="6.5" cy="6.5" r="5" stroke="currentColor" stroke-width="1.2"/><path d="M6.5 5.6v3.2M6.5 3.8v.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+            实际执行的命令与上面完全一致，可复制到终端自行验证。
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="picker glass" id="picker" hidden>
+      <div class="pk-h"><b id="pkT">选择出口</b><span id="pkS"></span></div>
+      <div id="pkO"></div>
+      <div class="pk-f"><svg viewBox="0 0 11 11" fill="none"><path d="M5.5 1.8v7.4M1.8 5.5h7.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>新建出口 · 从 Clash 节点导入</div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const OUTLETS=[
+  {id:'direct',label:'直连',port:null,flag:'',color:'#94a3b8'},
+  {id:'us-la',label:'美国·洛杉矶',short:'美国·LA',port:21101,flag:'US',color:'#7c3aed',node:'US-LA-01',ms:128},
+  {id:'jp-tyo',label:'日本·东京',short:'日本·东京',port:21102,flag:'JP',color:'#2563eb',node:'JP-TYO-03',ms:96},
+  {id:'de-fra',label:'德国·法兰克福',short:'德国·法兰',port:21103,flag:'DE',color:'#d97706',node:'DE-FRA-02',ms:214},
+  {id:'sg-follow',label:'新加坡·跟随 Clash',short:'新加坡',port:7897,flag:'SG',color:'#16a34a',node:'新加坡直连 Hy2',ms:71}
+];
+const APPS=[
+  {id:'antigravity',name:'Antigravity',ini:'AG',exe:'Antigravity.exe',procs:8,outlet:'us-la',running:true,on:true,engine:'--proxy-server',up:0.3,down:2.4,started:'13:41'},
+  {id:'chrome',name:'Google Chrome',ini:'CH',exe:'chrome.exe',procs:14,outlet:'direct',running:true,on:false,engine:'--proxy-server',up:0,down:0,started:'09:12'},
+  {id:'cursor',name:'Cursor',ini:'CU',exe:'Cursor.exe',procs:6,outlet:'jp-tyo',running:false,on:true,engine:'--proxy-server',up:0,down:0,started:'—'},
+  {id:'telegram',name:'Telegram',ini:'TG',exe:'Telegram.exe',procs:1,outlet:'us-la',running:true,on:true,engine:'--proxy-server',up:1.1,down:8.6,started:'11:20'},
+  {id:'wxwork',name:'企业微信',ini:'WW',exe:'WXWork.exe',procs:5,outlet:'direct',running:true,on:false,engine:'环境变量',up:0,down:0,started:'08:58'},
+  {id:'steam',name:'Steam',ini:'ST',exe:'steam.exe',procs:3,outlet:'direct',running:true,on:false,engine:'劫持引擎',up:0,down:0,started:'12:03'}
+];
+const out=id=>OUTLETS.find(o=>o.id===id)||OUTLETS[0];
+let selected='antigravity',master=true;
+const $=id=>document.getElementById(id);
+const noMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function stateOf(a){
+  const o=out(a.outlet);
+  if(!a.on) return {cls:'gray',label:'已停用'};
+  if(!a.running) return {cls:'gray',label:'未运行'};
+  return o.id==='direct'?{cls:'green',label:'直连'}:{cls:'violet',label:'走代理'};
+}
+
+function renderApps(){
+  $('apps').innerHTML=APPS.map(a=>{
+    const o=out(a.outlet),st=stateOf(a),live=a.running&&a.on;
+    const proxy=o.id!=='direct';
+    const flow=live&&proxy;
+    const cls=!live?'':(proxy?'on-proxy':'on-direct');
+    const n1=live?'is-on':'',n2=(live&&proxy)?'is-on':'',n3=(live&&proxy)?'is-on':'';
+    const dim=(live&&proxy)?'':'dim';
+    const routeCls=(live&&proxy)?'live':(live?'live direct':'');
+    const ms=(live&&proxy)?o.ms+' ms':'—';
+    return `<div class="app glass spotlight ${cls} ${a.id===selected?'sel':''}" data-app="${a.id}">
+      ${flow?'<span class="beam"></span>':''}
+      <div class="app-l">
+        <div class="appicon">${a.ini}</div>
+        <div style="min-width:0;flex:1">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="app-nm">${a.name}</span>
+            <span class="sdot ${st.cls}" title="${st.label}"></span>
+          </div>
+          <div class="app-ex">${a.exe} · ${a.running?a.procs+' 进程':'未运行'}</div>
+        </div>
+      </div>
+      <div class="route ${dim} ${routeCls}">
+        <div class="rnode n-proxy ${n1}"><div class="rcap">进程组</div><strong>${a.running?a.procs+' 进程':'—'}</strong></div>
+        <div class="rline"><svg viewBox="0 0 15 10" fill="none"><path d="M1 5h11M9 2l3 3-3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="rnode n-proxy ${n2}"><div class="rcap">本地端口</div><strong>${o.port?':'+o.port:'直连'}</strong></div>
+        <div class="rline"><svg viewBox="0 0 15 10" fill="none"><path d="M1 5h11M9 2l3 3-3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="rnode ${proxy?'n-proxy':'n-direct'} ${n3}"><div class="rcap">出口节点</div><strong>${proxy?o.short:'本机'}</strong></div>
+      </div>
+      <div class="app-ms ${live&&proxy?'':'idle'}">${ms}</div>
+      <div class="app-r">
+        <button class="mini-sw ${a.on?'on':'off'}" data-sw="${a.id}"><span class="t"></span><span class="k"></span></button>
+        <span class="chev"><svg viewBox="0 0 12 12" fill="none"><path d="M4.2 2.4L8 6l-3.8 3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </div>
+    </div>`;
+  }).join('');
+  $('cntApps').textContent=APPS.length;
+  const proxied=APPS.filter(a=>a.running&&a.on&&a.outlet!=='direct').length;
+  $('hTitle').textContent=master?proxied+' 个应用正在走代理':'已暂停全部分流';
+  $('logoDot').className='logo-dot '+(master&&proxied?'is-violet':'is-gray');
+}
+
+function renderPool(){
+  $('pool').innerHTML=OUTLETS.filter(o=>o.id!=='direct').map(o=>{
+    const pct=Math.max(10,Math.min(100,Math.round(100-o.ms/2.6)));
+    return `<div class="pitem">
+      <div class="pflag" style="background:${o.color}">${o.flag}</div>
+      <div class="pname">${o.short}</div>
+      <div class="pbar"><i style="width:${pct}%;background:${o.color}"></i></div>
+      <div class="pms">${o.ms} ms</div>
+    </div>`;
+  }).join('');
+}
+
+function renderDiag(){
+  const items=[];
+  APPS.forEach(a=>{
+    const o=out(a.outlet);
+    if(a.on&&!a.running) items.push({lv:'info',t:`<b>${a.name}</b> 未运行`,d:'配置已保存，进程启动时自动挂上 '+o.label,'act':'启动'});
+    if(!a.on) items.push({lv:'info',t:`<b>${a.name}</b> 已停用`,d:'开关关闭时不注入任何代理参数','act':''});
+    if(a.on&&a.running&&o.id==='direct') items.push({lv:'ok',t:`<b>${a.name}</b> 走直连`,d:'你选的出口是「直连」，与本机其他程序一致','act':''});
+    if(a.running&&a.on&&o.id!=='direct'&&a.started<'13:44'&&a.id==='antigravity') items.push({lv:'warn',t:`<b>${a.name}</b> 进程早于配置`,d:'进程启动于 '+a.started+'，配置写入于 13:44，需重启进程组','act':'重启'});
+  });
+  const a=APPS.find(x=>x.id===selected);
+  if(a&&a.running&&a.on&&a.outlet!=='direct') items.unshift({lv:'ok',t:`<b>${a.name}</b> 已生效`,d:a.procs+' 个进程全部走 127.0.0.1:'+out(a.outlet).port,'act':''});
+  $('diag').innerHTML=items.slice(0,5).map(i=>`<div class="dg ${i.lv}"><span class="ic">${i.lv==='ok'?'✓':i.lv==='warn'?'!':i.lv==='err'?'×':'i'}</span><span>${i.t}<br><span style="color:var(--muted)">${i.d}</span></span>${i.act?`<span class="act">${i.act}</span>`:''}</div>`).join('');
+}
+
+function openDetail(){
+  const a=APPS.find(x=>x.id===selected),o=out(a.outlet),live=a.running&&a.on,proxy=o.id!=='direct';
+  $('dsSub').textContent=a.name+' · '+a.exe;
+  const hero=$('dsHero');
+  if(live&&proxy){hero.className='ds-hero';hero.textContent='已生效 · '+a.procs+' 个进程全部走 127.0.0.1:'+o.port;}
+  else if(!a.on){hero.className='ds-hero warn';hero.textContent='已停用 · 未注入任何代理参数';}
+  else if(!a.running){hero.className='ds-hero warn';hero.textContent='未运行 · 配置已保存，启动时自动挂上';}
+  else{hero.className='ds-hero';hero.textContent='直连 · 与本机其他程序一致';}
+  $('dsGrid').innerHTML=[
+    ['挂载方式',a.engine],['出口',o.label],['本地端口',o.port?'127.0.0.1:'+o.port:'—'],
+    ['节点',o.node||'—'],['进程组',a.running?a.procs+' 个':'未运行'],['启动于',a.started]
+  ].map(k=>`<div class="ds-kv"><span>${k[0]}</span><b>${k[1]}</b></div>`).join('');
+  $('dsCode').textContent=o.port
+    ? `"${a.exe}" \\\n  --proxy-server=http://127.0.0.1:${o.port}`
+    : `"${a.exe}"\n# 直连：不注入任何代理参数`;
+  const L=$('detailLayer');L.hidden=false;requestAnimationFrame(()=>L.classList.add('is-open'));
+}
+function closeDetail(){const L=$('detailLayer');L.classList.remove('is-open');setTimeout(()=>{L.hidden=true;},320);}
+
+/* ── 出口选择 ─────────────────────────────────────── */
+function openPicker(appId,anchor){
+  const a=APPS.find(x=>x.id===appId),pk=$('picker');
+  $('pkT').textContent='为 '+a.name+' 选择出口';
+  $('pkS').textContent=a.exe+' · '+(a.running?a.procs+' 进程':'未运行');
+  $('pkO').innerHTML=OUTLETS.map(o=>`<button class="opt ${o.id===a.outlet?'cur':''}" data-opt="${o.id}" data-app="${appId}">
+    <span class="fl ${o.id==='direct'?'d':''}" ${o.id==='direct'?'':'style="background:'+o.color+'"'}>${o.flag||'—'}</span>
+    <span style="min-width:0"><div class="o1">${o.label}</div><div class="o2">${o.port?'127.0.0.1:'+o.port:'不走代理'}</div></span>
+    <span class="grow"></span>
+    ${o.id===a.outlet?'<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.4 6.2l2.4 2.4 4.8-4.8" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>':''}
+  </button>`).join('');
+  const w=$('win').getBoundingClientRect(),r=anchor.getBoundingClientRect();
+  pk.hidden=false;
+  const h=pk.offsetHeight;let top=r.bottom-w.top+6;
+  if(top+h>w.height-10) top=Math.max(10,r.top-w.top-h-6);
+  pk.style.left=Math.min(Math.max(10,r.left-w.left-40),w.width-290)+'px';
+  pk.style.top=top+'px';
+}
+function closePicker(){$('picker').hidden=true;}
+
+/* ── 液态胶囊：五段关键帧 ─────────────────────────── */
+let pillX=null;
+function movePill(animate){
+  const seg=$('navSeg'),pill=$('navPill'),active=seg.querySelector('.seg.is-active');
+  if(!active) return;
+  const x=active.offsetLeft-4,w=active.offsetWidth;
+  pill.style.width=w+'px';
+  if(pillX===null||!animate){
+    pill.style.setProperty('--pill-x',x+'px');pill.style.setProperty('--pill-sx','1');pill.style.setProperty('--pill-sy','1');
+    pill.classList.add('is-ready');pillX=x;return;
+  }
+  const from=pillX,dist=x-from,dir=dist>=0?1:-1;
+  const stretch=1+Math.min(.34,Math.abs(dist)/150),squash=1-Math.min(.16,Math.abs(dist)/320);
+  pill.style.transformOrigin=dir>0?'left center':'right center';
+  pill.style.setProperty('--pill-x',x+'px');
+  pill.style.setProperty('--pill-sx',String(stretch));pill.style.setProperty('--pill-sy',String(squash));
+  pillX=x;
+  const settle=()=>{pill.style.setProperty('--pill-sx','1');pill.style.setProperty('--pill-sy','1');pill.style.transformOrigin='center center';};
+  clearTimeout(movePill._t);
+  if(typeof pill.animate==='function'&&!noMotion){
+    if(movePill._anim){try{movePill._anim.cancel();}catch(_){}}
+    movePill._anim=pill.animate([
+      {transform:`translateX(${from}px) scale(1,1)`},
+      {transform:`translateX(${from+dist*.30}px) scale(${stretch},${squash})`,offset:.38},
+      {transform:`translateX(${x-dir*6}px) scale(${1+(stretch-1)*.35},${1+(squash-1)*.35})`,offset:.72},
+      {transform:`translateX(${x+dir*3}px) scale(.97,1.03)`,offset:.88},
+      {transform:`translateX(${x}px) scale(1,1)`}
+    ],{duration:560,easing:'cubic-bezier(.34,1.2,.42,1)'});
+    movePill._anim.onfinish=settle;movePill._t=setTimeout(settle,640);
+  }else{movePill._t=setTimeout(settle,260);}
+}
+
+/* ── 聚光卡片：光斑 + ≤4° 倾斜 ───────────────────── */
+const TILT_MAX=4;
+function initSpotlights(root){
+  if(noMotion) return;
+  root.querySelectorAll('.spotlight').forEach(card=>{
+    if(!card.querySelector('.spot-glow')){
+      const g=document.createElement('span');g.className='spot-glow';g.setAttribute('aria-hidden','true');card.appendChild(g);
+    }
+    if(card._spot) return;card._spot=true;
+    card.addEventListener('mousemove',e=>{
+      const r=card.getBoundingClientRect();
+      const px=(e.clientX-r.left)/r.width,py=(e.clientY-r.top)/r.height;
+      card.style.setProperty('--sx',(px*100)+'%');card.style.setProperty('--sy',(py*100)+'%');
+      card.style.setProperty('--ry',((px-.5)*2*TILT_MAX).toFixed(2)+'deg');
+      card.style.setProperty('--rx',((.5-py)*2*TILT_MAX).toFixed(2)+'deg');
+    });
+    card.addEventListener('mouseleave',()=>{card.style.setProperty('--rx','0deg');card.style.setProperty('--ry','0deg');});
+  });
+}
+
+/* ── 吉祥物：蓄力 → 抛物线 → 落地 ─────────────────── */
+const Mascot=(()=>{
+  const el=$('mascot'),win=$('win');
+  const STOPS=['healthCard','kernelCard','poolCard','exitCard','trafficCard','diagCard'];
+  const CAT_W=40,BELLY=29,CROUCH=.13;
+  const cards=()=>STOPS.map(id=>$(id)).filter(Boolean);
+  let curCard=cards()[0],cur={x:0,y:0},raf=0,timer=0,alive=false,animating=false;
+  function landing(card){
+    const w=win.getBoundingClientRect(),r=card.getBoundingClientRect();
+    const x=r.left-w.left+r.width-CAT_W-13-Math.random()*46;
+    return {x:Math.max(6,x),y:r.top-w.top-BELLY};
+  }
+  function visible(card){
+    const w=win.getBoundingClientRect(),r=card.getBoundingClientRect();
+    const dock=$('dock').getBoundingClientRect();
+    return r.bottom>w.top+52&&r.top<dock.top-8;
+  }
+  function paint(p,rot,sx,sy){
+    el.style.setProperty('--mx',p.x+'px');el.style.setProperty('--my',p.y+'px');
+    el.style.setProperty('--mrot',(rot||0)+'deg');el.style.setProperty('--msc',sx||1);el.style.setProperty('--msy',sy||1);
+  }
+  function jumpTo(target,card){
+    const from={...cur},dx=target.x-from.x,dy=target.y-from.y,dist=Math.hypot(dx,dy);
+    const dur=Math.min(1050,660+dist*.75),lift=Math.min(92,42+dist*.22);
+    const sideBend=(Math.random()*2-1)*Math.min(22,dist*.10),tiltDir=dx>=0?1:-1,t0=performance.now();
+    animating=true;el.classList.add('is-jumping');cancelAnimationFrame(raf);
+    function frame(now){
+      let t=(now-t0)/dur;if(t>=1)t=1;
+      if(t<CROUCH){const k=Math.sin(Math.PI*(t/CROUCH));paint(from,-tiltDir*4*k,1+.06*k,1-.11*k);raf=requestAnimationFrame(frame);return;}
+      const u=(t-CROUCH)/(1-CROUCH);
+      const base=u<.5?2*u*u:1-2*(1-u)*(1-u);
+      const arc=Math.pow(Math.sin(Math.PI*u),.8);
+      const x=from.x+dx*base+sideBend*Math.sin(Math.PI*u),y=from.y+dy*base-lift*arc;
+      const rot=tiltDir*12*arc,land=Math.sin(Math.PI*Math.max(0,(u-.86)/.14));
+      paint({x,y},rot,1+.10*arc+.05*land,1+.10*arc-.09*land);
+      if(t<1){raf=requestAnimationFrame(frame);}
+      else{cur={...target};curCard=card||curCard;paint(cur,0,1,1);el.classList.remove('is-jumping');animating=false;}
+    }
+    raf=requestAnimationFrame(frame);
+  }
+  function nextStop(){
+    if(!alive) return;
+    const all=cards(),vis=all.filter(visible),pool=vis.length?vis:all.slice(0,1);
+    let cand=pool.filter(c=>c!==curCard);if(!cand.length)cand=pool;
+    const target=cand[Math.floor(Math.random()*cand.length)];
+    jumpTo(landing(target),target);
+    timer=setTimeout(nextStop,3400+Math.random()*1800);
+  }
+  function calibrate(){
+    if(animating) return;
+    const card=curCard&&curCard.isConnected?curCard:cards()[0];if(!card) return;
+    cur=landing(card);paint(cur,0,1,1);
+  }
+  return{start(){if(noMotion){calibrate();return;}alive=true;calibrate();timer=setTimeout(nextStop,2200);},
+          recalibrate:calibrate};
+})();
+
+/* ── dock：悬停放大 + 相邻联动 ────────────────────── */
+function initDock(){
+  const items=[...document.querySelectorAll('.dock-item')];
+  items.forEach((it,i)=>{
+    it.addEventListener('mouseenter',()=>{
+      it.classList.add('is-hover');
+      items.forEach((o,j)=>{if(j!==i)o.classList.toggle('is-near',Math.abs(j-i)===1);});
+    });
+    it.addEventListener('mouseleave',()=>items.forEach(o=>o.classList.remove('is-hover','is-near')));
+    it.addEventListener('click',()=>{
+      const t=$(it.dataset.target);if(!t) return;
+      t.scrollIntoView({behavior:'smooth',block:'nearest'});
+      t.classList.remove('dock-hit');void t.offsetWidth;t.classList.add('dock-hit');
+    });
+  });
+}
+
+/* ── 事件 ─────────────────────────────────────────── */
+$('apps').addEventListener('click',e=>{
+  const sw=e.target.closest('[data-sw]');
+  if(sw){e.stopPropagation();const a=APPS.find(x=>x.id===sw.dataset.sw);a.on=!a.on;renderApps();renderDiag();Mascot.recalibrate();return;}
+  const row=e.target.closest('[data-app]');
+  if(row){
+    selected=row.dataset.app;renderApps();renderDiag();
+    openPicker(selected,row.querySelector('.rnode:last-child'));
+  }
+});
+$('picker').addEventListener('click',e=>{
+  const b=e.target.closest('[data-opt]');if(!b) return;
+  const a=APPS.find(x=>x.id===b.dataset.app);
+  a.outlet=b.dataset.opt;if(a.outlet!=='direct')a.on=true;
+  closePicker();renderApps();renderDiag();Mascot.recalibrate();
+});
+document.addEventListener('click',e=>{if(!e.target.closest('#picker')&&!e.target.closest('[data-app]'))closePicker();});
+$('navSeg').addEventListener('click',e=>{
+  const b=e.target.closest('.seg');if(!b) return;
+  document.querySelectorAll('.seg').forEach(s=>s.classList.remove('is-active'));
+  b.classList.add('is-active');movePill(true);
+});
+$('masterSw').addEventListener('click',function(){
+  master=!master;this.classList.toggle('on',master);
+  $('hVerdict').className='verdict'+(master?'':' warn');
+  $('hVerdict').firstElementChild.textContent=master?'fail-open 已开启：出口不可达时自动直连，不会断网':'已暂停：所有应用恢复直连，不注入任何参数';
+  renderApps();
+});
+$('openDiag').addEventListener('click',openDetail);
+$('dsClose').addEventListener('click',closeDetail);
+$('detailBackdrop').addEventListener('click',closeDetail);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDetail();closePicker();}});
+$('rescanBtn').addEventListener('click',spin);
+$('rescan2').addEventListener('click',spin);
+$('probeBtn').addEventListener('click',function(){
+  this.classList.add('is-spin');setTimeout(()=>this.classList.remove('is-spin'),900);
+});
+function spin(){
+  ['rescanBtn','rescan2'].forEach(id=>{const b=$(id);b.classList.add('is-spin');setTimeout(()=>b.classList.remove('is-spin'),800);});
+  OUTLETS.forEach(o=>{if(o.ms){o.ms=Math.max(48,o.ms+Math.round((Math.random()-.5)*40));}});
+  renderPool();renderApps();Mascot.recalibrate();
+}
+window.addEventListener('resize',()=>Mascot.recalibrate());
+
+renderApps();renderPool();renderDiag();
+initSpotlights(document);initDock();
+movePill(false);
+requestAnimationFrame(()=>{movePill(false);Mascot.start();});
+</script>
+</body>
+</html>
