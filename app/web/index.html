@@ -2,13 +2,15 @@
 <html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
-<title>AppProxy · v4 精密仪器版</title>
+<title>AppProxy · 应用分流</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="miao-cat.svg">
 <style>
 /* ============ 设计令牌 ============ */
 :root[data-theme="dark"]{
   --bg:#0A0D0F; --bg-2:#0D1114; --panel:#0E1316; --panel-2:#12181C; --panel-3:#161D22;
   --line:#1B242A; --line-2:#26323A; --line-hi:rgba(255,255,255,.07);
-  --txt:#E7EEEC; --txt-2:#8D9BA0; --txt-3:#59666D; --txt-4:#3E4A50;
+  --txt:#E7EEEC; --txt-2:#8D9BA0; --txt-3:#A0ACB1; --txt-4:#92A1A8;
   --sig:#E8B04A; --sig-2:#F5CB78; --sig-dim:rgba(232,176,74,.13); --sig-line:rgba(232,176,74,.38);
   --ok:#3FD9A0; --ok-dim:rgba(63,217,160,.14); --ok-line:rgba(63,217,160,.4);
   --paw:#E8B04A; --paw-op:.45;
@@ -22,9 +24,9 @@
 :root[data-theme="light"]{
   --bg:#F2F3F1; --bg-2:#ECEEEB; --panel:#FFFFFF; --panel-2:#F7F8F6; --panel-3:#F0F2EF;
   --line:#DFE3E0; --line-2:#CBD1CD; --line-hi:rgba(0,0,0,.05);
-  --txt:#13181A; --txt-2:#566368; --txt-3:#8A969B; --txt-4:#B4BDC0;
-  --sig:#A9711A; --sig-2:#8C5D12; --sig-dim:rgba(169,113,26,.10); --sig-line:rgba(169,113,26,.35);
-  --ok:#0F8A62; --ok-dim:rgba(15,138,98,.10); --ok-line:rgba(15,138,98,.35);
+  --txt:#13181A; --txt-2:#566368; --txt-3:#58676A; --txt-4:#647074;
+  --sig:#8F5B0F; --sig-2:#8C5D12; --sig-dim:rgba(169,113,26,.10); --sig-line:rgba(169,113,26,.35);
+  --ok:#097352; --ok-dim:rgba(15,138,98,.10); --ok-line:rgba(15,138,98,.35);
   --paw:#E39AA7; --paw-op:1;
   --bad:#C23A2C; --bad-dim:rgba(194,58,44,.09);
   --grid:rgba(0,0,0,.032);
@@ -55,11 +57,11 @@ body{
 .lbl{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--txt-3);font-weight:600}
 
 /* ============ 外框 ============ */
-.win{height:100vh;display:grid;grid-template-rows:46px 1fr;min-width:1180px}
+.win{height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0}
 
 /* ============ 顶栏 ============ */
 .top{
-  display:flex;align-items:center;gap:14px;padding:0 14px;
+  display:flex;align-items:center;gap:12px;padding:10px 16px;flex-wrap:wrap;
   border-bottom:1px solid var(--line);background:var(--panel);
 }
 .brand{display:flex;align-items:center;gap:9px;padding-right:14px;border-right:1px solid var(--line);height:100%}
@@ -68,6 +70,7 @@ body{
 .brand i{font-style:normal;font-size:10.5px;color:var(--txt-3);letter-spacing:.06em}
 
 .gauge{display:flex;align-items:center;gap:7px;height:26px;padding:0 10px;border:1px solid var(--line);border-radius:3px;background:var(--panel-2);cursor:default}
+.gauge{white-space:nowrap}
 .gauge .led{width:6px;height:6px;border-radius:50%;flex:none}
 .gauge.ok .led{background:var(--sig);box-shadow:0 0 0 3px var(--sig-dim)}
 .gauge.off .led{border:1.5px solid var(--txt-3)}
@@ -77,26 +80,26 @@ body{
 .gauge .lock{font-size:10px;color:var(--txt-3);border:1px solid var(--line-2);border-radius:2px;padding:0 3px;line-height:14px}
 
 .top .sp{flex:1}
-.master{display:flex;align-items:center;gap:9px;height:28px;padding:0 5px 0 11px;border:1px solid var(--line);border-radius:3px;background:var(--panel-2)}
+.master{display:flex;align-items:center;gap:9px;height:32px;padding:0 5px 0 11px;border:1px solid var(--line);border-radius:3px;background:var(--panel-2)}
 .master .t{font-size:11.5px;color:var(--txt-2)}
-.iconbtn{width:28px;height:28px;border:1px solid var(--line);border-radius:3px;background:var(--panel-2);color:var(--txt-2);cursor:pointer;display:grid;place-items:center;font-size:12px;transition:border-color .14s,color .14s}
+.iconbtn{width:32px;height:32px;border:1px solid var(--line);border-radius:3px;background:var(--panel-2);color:var(--txt-2);cursor:pointer;display:grid;place-items:center;font-size:12px;transition:border-color .14s,color .14s}
 .iconbtn:hover{border-color:var(--line-2);color:var(--txt)}
 
 /* ============ 开关 ============ */
-.sw{position:relative;width:34px;height:18px;border-radius:2px;border:1px solid var(--line-2);background:transparent;cursor:pointer;flex:none;transition:border-color .16s,background .16s}
-.sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:1.5px;background:var(--txt-3);transition:transform .16s cubic-bezier(.2,.8,.3,1),background .16s}
-.sw.on{border-color:var(--sig-line);background:var(--sig-dim)}
-.sw.on::after{transform:translateX(16px);background:var(--sig)}
+.sw{position:relative;width:36px;height:20px;border-radius:12px;border:1px solid var(--line-2);background:transparent;cursor:pointer;flex:none;transition:border-color .16s,background .16s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--txt-3);transition:transform .16s cubic-bezier(.2,.8,.3,1),background .16s}
+.sw.on{border-color:var(--sig);background:var(--sig)}
+.sw.on::after{transform:translateX(16px);background:var(--panel)}
 .sw:hover{border-color:var(--txt-3)}
 .sw.on:hover{border-color:var(--sig)}
 
 /* ============ 主体三栏 ============ */
-.body{display:grid;grid-template-columns:196px 1fr 344px;min-height:0}
+.body{display:grid;grid-template-columns:168px minmax(0,1fr);min-height:0}
 
 /* ---- 左导航 ---- */
 .nav{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;padding:10px 0 0}
 .nav .grp{padding:0 14px 6px}
-.nav a{display:flex;align-items:center;gap:9px;height:32px;padding:0 14px;color:var(--txt-2);cursor:pointer;border-left:2px solid transparent;font-size:12.5px;transition:color .12s,background .12s}
+.nav a{display:flex;align-items:center;gap:9px;height:40px;padding:0 16px;color:var(--txt-2);cursor:pointer;border-left:2px solid transparent;font-size:12.5px;transition:color .12s,background .12s}
 .nav a .ic{width:14px;text-align:center;font-size:12px;color:var(--txt-3)}
 .nav a svg{color:var(--txt-3);transition:color .12s}
 .nav a.act svg{color:var(--sig)}
@@ -106,6 +109,7 @@ body{
 .nav a.act .ic{color:var(--sig)}
 .read{margin-top:auto;border-top:1px solid var(--line);padding:12px 14px 14px}
 .read .lbl{display:block;margin-bottom:9px}
+#guardNote{color:var(--sig);font-size:12px;padding-bottom:12px}
 .read dl{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;font-size:11.5px}
 .read dt{color:var(--txt-3)}
 .read dd{text-align:right;color:var(--txt-2)}
@@ -126,31 +130,37 @@ body{
 .seg button.act{background:var(--panel-3);color:var(--txt);box-shadow:inset 0 -2px 0 var(--sig)}
 .seg button:hover{color:var(--txt)}
 
-.colhead{display:grid;grid-template-columns:26px 1fr 152px 78px 96px 44px;gap:12px;padding:0 22px 7px;border-bottom:1px solid var(--line)}
+.colhead{display:grid;grid-template-columns:12px minmax(0,1fr) minmax(112px,160px) 72px 72px 38px;gap:10px;padding:0 22px 7px;border-bottom:1px solid var(--line)}
 .colhead span{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--txt-3);font-weight:600}
 .colhead span.r{text-align:right}
 
 .list{flex:1;overflow:auto;min-height:0}
-.row{display:grid;grid-template-columns:26px 1fr 152px 78px 96px 44px;gap:12px;align-items:center;height:54px;padding:0 22px;border-bottom:1px solid var(--line);cursor:pointer;position:relative;transition:background .12s}
+.row{display:grid;grid-template-columns:12px minmax(0,1fr) minmax(112px,160px) 72px 72px 38px;gap:10px;align-items:center;height:62px;padding:0 22px;border-bottom:1px solid var(--line);cursor:pointer;position:relative;transition:background .12s}
 .row:hover{background:var(--panel-2)}
 .row.sel{background:var(--panel-3)}
 .row.sel::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--sig)}
-.row.paused{opacity:.45}
+.row.paused .rate{color:var(--txt-3)}
 .dot{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--txt-4);justify-self:center}
 .row.live .dot{background:var(--ok);border-color:var(--ok);box-shadow:0 0 0 3px var(--ok-dim)}
-.row.leak .dot{background:var(--sig);border-color:var(--sig);box-shadow:0 0 0 3px var(--sig-dim)}
-.row.live .rate{color:var(--txt)}
+.row.restart .dot,.row.leak .dot{background:var(--sig);border-color:var(--sig);box-shadow:0 0 0 3px var(--sig-dim)}
+
 .row.fail .dot{background:var(--bad);border-color:var(--bad);box-shadow:0 0 0 3px var(--bad-dim)}
 .nm{min-width:0}
 .nm b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nm i{display:block;font-style:normal;font-size:11px;color:var(--txt-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
-.outlet{height:28px;display:flex;align-items:center;gap:8px;padding:0 9px;border:1px solid var(--line);border-radius:3px;background:var(--panel);cursor:pointer;transition:border-color .14s,background .14s;min-width:0}
+.outlet{height:32px;display:flex;align-items:center;gap:8px;padding:0 9px;border:1px solid var(--line);border-radius:3px;background:var(--panel);cursor:pointer;transition:border-color .14s,background .14s;min-width:0}
 .outlet:hover{border-color:var(--line-2);background:var(--panel-3)}
-.outlet .p{font-size:12px;font-weight:600;color:var(--txt)}
+.outlet .p{flex:none;white-space:nowrap;font-size:12px;font-weight:600;color:var(--txt)}
 .outlet .c{font-size:11px;color:var(--txt-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .outlet.direct .p{color:var(--txt-3);font-weight:500}
 .outlet .cv{margin-left:auto;color:var(--txt-3)}
-.spark{width:78px;height:24px;display:block}
+.history{display:flex;gap:2px;align-items:end;justify-content:center}
+.row .history{height:22px;justify-content:flex-end;padding-right:2px}
+.history i{width:4px;background:var(--line-2)}
+.history i.active{background:var(--ok)}
+.row.live .rate,.good{color:var(--ok)}
+.row.restart .rate,.row.leak .rate{color:var(--sig)}
+.row.fail .rate,.bad{color:var(--bad)}
 .rate{text-align:right;font-size:11.5px;color:var(--txt-2)}
 .rate.idle{color:var(--txt-4)}
 .row .sw{justify-self:end}
@@ -161,20 +171,25 @@ body{
 .scope .hd{padding:16px 18px 12px;border-bottom:1px solid var(--line)}
 .scope .hd .t{display:flex;align-items:baseline;gap:8px}
 .scope .hd h2{font-size:15px;font-weight:650}
-.scope .hd .ex{font-size:11px;color:var(--txt-3)}
+.scope .hd .ex{overflow-wrap:anywhere;font-size:12px;color:var(--txt-3)}
 .scope .hd .st{margin-top:9px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--txt-2)}
-.scope .hd .st .bar{width:3px;height:26px;border-radius:1px;background:var(--txt-4);flex:none}
+.scope .hd .st .bar{width:3px;height:20px;border-radius:1px;background:var(--txt-4);flex:none}
 .scope .hd .st.live .bar{background:var(--ok)}
-.scope .hd .st.leak .bar{background:var(--sig)}
+.scope .hd .st.restart .bar,.scope .hd .st.leak .bar{background:var(--sig)}
 .scope .hd .st.fail .bar{background:var(--bad)}
 .scope .hd .st b{color:var(--txt);font-weight:600}
-.link{padding:6px 18px 2px;flex:1;min-height:0;overflow:auto;display:flex;align-items:center}
-.link svg{display:block;width:100%}
+.link{padding:24px 22px;display:flex;flex-direction:column;gap:22px}
+.link div{position:relative;padding-left:24px;min-width:0}
+.link div:not(:last-child):before{content:"";position:absolute;left:5px;top:12px;bottom:-26px;border-left:1px dashed var(--line-2)}
+.link div:after{content:"";position:absolute;left:1px;top:5px;width:7px;height:7px;border:1px solid var(--txt-3);background:var(--panel);border-radius:50%}
+.link.verified div:after{background:var(--ok);border-color:var(--ok)}
+.link span,.link small,td small{font-size:12px;color:var(--txt-3);display:block;overflow-wrap:anywhere}
+.link b{display:block;font:600 14px/1.5 Consolas,"Microsoft YaHei",monospace;overflow-wrap:anywhere;margin:2px 0}
 .ev{border-top:1px solid var(--line);padding:13px 18px 16px}
 .ev .lbl{display:block;margin-bottom:8px}
 .cmd{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:3px;background:var(--bg-2);padding:7px 9px}
 .cmd code{flex:1;font-size:11px;color:var(--txt-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cmd button{border:0;background:transparent;color:var(--txt-3);cursor:pointer;font-size:10.5px;letter-spacing:.06em;padding:2px 4px;border-radius:2px}
+.cmd button{border:0;background:transparent;color:var(--txt-3);cursor:pointer;font-size:12px;letter-spacing:.06em;padding:4px;border-radius:2px}
 .cmd button:hover{color:var(--sig);background:var(--sig-dim)}
 .kv{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;margin-top:11px;background:var(--line);border:1px solid var(--line);border-radius:3px;overflow:hidden}
 .kv div{background:var(--panel);padding:8px 9px}
@@ -195,9 +210,6 @@ body{
 .tbl td b{color:var(--txt);font-weight:600}
 .bar{height:4px;border-radius:1px;background:var(--line-2);overflow:hidden;width:92px}
 .bar i{display:block;height:100%;background:var(--sig)}
-.scan{position:relative;overflow:hidden}
-.scan::after{content:"";position:absolute;top:0;bottom:0;width:160px;left:-160px;background:linear-gradient(90deg,transparent,var(--sig-dim),transparent);animation:sweep 2.4s cubic-bezier(.4,0,.2,1) infinite;pointer-events:none}
-@keyframes sweep{to{left:100%}}
 .log{flex:1;overflow:auto;padding:10px 0;font-size:11.5px}
 .log div{display:grid;grid-template-columns:74px 46px 1fr;gap:12px;padding:4px 22px}
 .log .ts{color:var(--txt-4)}
@@ -206,7 +218,7 @@ body{
 .log .WARN{color:var(--sig)}
 .log .ERROR{color:var(--bad)}
 .log .m{color:var(--txt-2)}
-.set{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:3px;margin:0 22px;overflow:hidden}
+.set{display:grid;grid-template-columns:1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:3px;margin:0 22px 22px;overflow:auto}
 .set>div{background:var(--panel);padding:14px 16px;display:flex;align-items:center;gap:14px}
 .set b{display:block;font-size:12.5px;font-weight:600}
 .set span{display:block;font-size:11px;color:var(--txt-3);margin-top:2px}
@@ -347,6 +359,125 @@ body{
 ::-webkit-scrollbar{width:8px;height:8px}
 ::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:4px}
 ::-webkit-scrollbar-track{background:transparent}
+/* 实际数据和操作控件 */
+[hidden]{display:none!important}
+button,select,input{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button:disabled{opacity:.52;cursor:default}
+:focus-visible{outline:2px solid var(--sig)!important;outline-offset:2px}
+.nav a:focus-visible,.it:focus-visible,.ap-it:focus-visible{outline-offset:-3px!important}
+.nav{overflow:auto;min-height:0}
+.nav a{flex-shrink:0}
+.nav .grp{padding-top:6px}
+.body.apps.has-selection{grid-template-columns:168px minmax(0,1fr) 322px}
+.body:not(.apps) .scope{display:none}
+#p-apps .head{display:grid;grid-template-columns:1fr auto;align-items:center;gap:16px 10px}
+#p-apps .head .sp{display:none}
+.search input{width:100%}
+.seg{justify-self:end}
+.nm{text-align:left;background:transparent;border:none;line-height:1.45;display:flex;align-items:center;gap:11px}
+.app-icon{--size:28px;display:grid;place-items:center;flex:none;width:var(--size);height:var(--size)}
+.app-icon img{display:block;width:100%;height:100%;object-fit:contain}
+[data-theme=dark] .app-icon img[data-tone=dark]{background:#f3f5f5;border-radius:24%}
+[data-theme=light] .app-icon img[data-tone=light]{background:#abb7bf;border-radius:24%}
+.app-icon:empty{background:var(--panel-3);border:1px solid var(--line-2);border-radius:24%;color:var(--txt-2);font:600 calc(var(--size)*.52)/1 "Segoe UI",sans-serif}
+.app-icon:empty:before{content:attr(data-initial)}
+.app-caption{min-width:0}
+.app-heading{display:flex;align-items:center;gap:11px;min-width:0}
+.app-heading .app-icon{--size:34px}
+.app-heading .t{min-width:0}
+.nm i{font-size:12px}
+.list,.colhead,.head,.log,.set,.tbl{background:var(--panel)}
+.list{background:color-mix(in srgb,var(--panel) 58%,transparent)}
+.row{background:var(--panel)}
+.row.sel{background:color-mix(in srgb,var(--panel) 92%,var(--sig))}
+.scope{overflow:auto}
+.scope>*{flex-shrink:0}
+.scope .hd .t{flex-direction:column;align-items:flex-start;gap:1px;overflow-wrap:anywhere}
+.scope .hd h2{font-size:17px}
+.st.live{color:var(--ok)}
+.st.restart,.st.leak{color:var(--sig)}
+.st.fail{color:var(--bad)}
+.ev{margin-top:auto}
+.cmd code{overflow-wrap:anywhere;white-space:pre-wrap;max-height:84px;overflow:auto;user-select:text}
+.act-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:14px}
+.act-row[aria-busy]{opacity:.6}
+.btn-primary,.btn-ghost,.set select,#problem button{min-height:32px;padding:0 11px;font-size:12px;border:1px solid var(--line-2);border-radius:5px;background:var(--panel);color:var(--txt);white-space:nowrap}
+.btn-primary,#problem button{background:var(--sig);color:var(--panel);border-color:var(--sig);font-weight:600}
+.btn-primary:hover{background:var(--sig-2)}
+.btn-ghost:hover{background:var(--panel-3)}
+#btnRemove:hover,[data-remove]:hover{color:var(--bad);border-color:var(--bad)}
+#btnRemove{margin-left:auto}
+#refresh[aria-busy] svg{animation:rotate 1s linear infinite}
+@keyframes rotate{to{transform:rotate(360deg)}}
+.set{max-width:800px;gap:0}
+.set>div{border-bottom:1px solid var(--line);justify-content:space-between}
+.set>div:last-child{border:none}
+.set span,.kv span,.why,.lbl,.colhead span,.tbl th,.log,.gauge span,.gauge b,.read dl,.cmd code,.brand i{font-size:12px;letter-spacing:0}
+.set b,.nav a,.nm b{font-size:14px}
+.tbl td{height:64px;overflow-wrap:anywhere}
+.tbl td:last-child{white-space:nowrap}
+.tbl th,.tbl td{padding:8px 14px}
+.tbl th{background:var(--panel-2);position:sticky;top:0}
+.log .m{overflow-wrap:anywhere}
+.pop .it{width:100%;background:var(--panel);border-width:0 0 1px;text-align:left}
+#popList{max-height:48vh;overflow:auto}
+#problem,#notice{position:fixed;left:50%;transform:translateX(-50%);z-index:250;box-shadow:var(--shadow);padding:12px 18px;background:var(--panel);border:1px solid var(--line-2);border-radius:6px}
+#problem{top:18%;display:flex;align-items:center;gap:10px}
+#notice{bottom:24px;display:none;pointer-events:none}
+#notice.on{display:block}
+#notice.error{color:var(--bad)}
+dialog{margin:auto;color:var(--txt);background:var(--panel);border:1px solid var(--line-2);border-radius:9px;box-shadow:var(--shadow)}
+dialog::backdrop{background:rgba(12,16,20,.44)}
+#confirmAction{padding:22px;width:min(400px,92vw);overflow-wrap:anywhere}
+#confirmAction h2{font-size:16px}
+#confirmAction p{margin:14px 0 22px;color:var(--txt-2)}
+#confirmAction form{display:flex;gap:10px;justify-content:end}
+.kitty[style*="opacity: 0"] svg,.kitty-ghost svg{pointer-events:none}
+@media(max-width:1120px){
+ .body.apps.has-selection{grid-template-columns:138px minmax(0,1fr) 292px}
+ .history{display:none}
+ .row,.colhead{grid-template-columns:10px minmax(0,1fr) 110px 64px 36px;gap:7px;padding-inline:14px}
+ .seg button{padding:0 7px}
+ .act-row button{padding:0 7px}
+ .top{gap:7px}.gauge{padding:0 6px}
+}
+@media(max-width:970px){
+ .body,.body.apps.has-selection{grid-template-columns:minmax(0,1fr) 280px;grid-template-rows:auto minmax(0,1fr)}
+ .nav{grid-column:1/-1;flex-direction:row;padding:0;border-bottom:1px solid var(--line)}
+ .nav .grp,.read{display:none}
+ .nav a{height:36px}
+ .body:not(.has-selection) main,.body:not(.apps) main{grid-column:1/-1}
+ .top{padding:8px}.brand{padding-right:6px}.gauge span{font-size:11px}
+}
+@media(min-width:751px) and (max-height:670px){
+ .link{gap:12px;padding:12px 16px}
+ .link div:not(:last-child):before{bottom:-14px}
+ .scope .hd{padding:10px 16px}
+ .ev{padding:12px 14px}
+ .scope .hd .st{margin-top:4px}
+ .link span{display:none}
+ .cmd code{max-height:40px}
+}
+@media(max-width:750px){
+ body{overflow:auto}.win{height:auto;min-height:100vh;display:block}
+ .body,.body.apps.has-selection{display:block}
+ .top{gap:8px}.top .sp{display:none}.brand{margin-right:auto}
+ .gauge{order:5;flex:1;justify-content:center;white-space:nowrap}
+ .nav a{padding:0 9px;font-size:12px;gap:4px}
+ .nav a .ct,.nav a svg,.row .dot,.colhead span:first-child,.outlet .c{display:none}
+ .colhead,.row{grid-template-columns:minmax(0,1fr) 80px 62px 36px;padding-inline:10px;gap:6px}
+ #p-apps .head{padding:14px 10px;gap:10px;grid-template-columns:minmax(0,1fr) auto}
+ .search,.seg{grid-column:1/-1;width:100%}.seg button{flex:1}
+ .nm{gap:7px}.nm .app-icon{--size:23px}
+ .scope{border-top:1px solid var(--line);border-left:none}
+ .tbl td,.tbl th{padding:8px}
+ .set{margin:0 10px 10px}
+ .page,.main,.body{min-width:0}
+ .log div{padding:6px 10px;gap:4px;grid-template-columns:60px 44px 1fr}
+ #notice,#problem{width:max-content;max-width:92vw}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -356,7 +487,7 @@ body{
   <!-- ================= 顶栏 ================= -->
   <header class="top">
     <div class="brand">
-      <span class="brand-nest" id="brandNest">
+      <span class="brand-nest" id="brandNest" tabindex="0" role="button" aria-label="让猫咪出窝或回家">
         <img class="brand-cat" src="miao-cat.svg" alt="" aria-hidden="true">
         <svg class="brand-hollow" viewBox="0 0 24 24" aria-hidden="true">
           <ellipse cx="12" cy="15.4" rx="5.2" ry="4.3"/>
@@ -366,19 +497,19 @@ body{
         <span class="brand-ripple"></span>
       </span>
       <div>
-        <b>AppProxy</b> <i class="mono" id="appVer">v0.5.0</i>
+        <b>AppProxy</b> <i class="mono" id="appVer" tabindex="0" role="button">…</i>
       </div>
     </div>
 
-    <div class="gauge ok" title="内核已识别：Mihomo Meta v1.19.33"><i class="led"></i><span>内核</span><b class="mono">mihomo 1.19.33</b></div>
-    <div class="gauge off" title="本工具不依赖 TUN，保持关闭即可"><i class="led"></i><span>TUN</span><b>未启用</b><em class="lock">锁定</em></div>
-    <div class="gauge off" title="系统代理保持关闭：其他程序一律不经过 Clash"><i class="led"></i><span>系统代理</span><b>关闭</b><em class="lock">锁定</em></div>
+    <div class="gauge off"><i class="led"></i><span>内核</span><b class="mono">检测中</b></div>
+    <div class="gauge off"><i class="led"></i><span>TUN</span><b>检测中</b></div>
+    <div class="gauge off"><i class="led"></i><span>系统代理</span><b>检测中</b></div>
 
     <div class="sp"></div>
 
     <div class="master">
-      <span class="t">全部分流</span>
-      <button class="sw on" id="master" aria-label="全部分流总开关"></button>
+      <span class="t">自动分流</span>
+      <button class="sw" id="master" disabled aria-label="自动分流总开关"></button>
     </div>
     <button class="iconbtn" id="refresh" title="重新探测所有出口" aria-label="重新探测">
       <svg class="ico" viewBox="0 0 14 14"><path d="M12 7a5 5 0 1 1-1.6-3.7"/><path d="M12.2 1.6v3h-3"/></svg>
@@ -391,22 +522,21 @@ body{
   <div class="body">
 
     <!-- ================= 左导航 ================= -->
-    <nav class="nav">
+    <nav class="nav" aria-label="工作区">
       <div class="grp"><span class="lbl">工作区</span></div>
-      <a class="act" data-page="apps"><svg class="ico" viewBox="0 0 14 14"><rect x="1.6" y="2.2" width="4.4" height="4.4" rx="1"/><rect x="8" y="2.2" width="4.4" height="4.4" rx="1"/><rect x="1.6" y="7.8" width="4.4" height="4.4" rx="1"/><rect x="8" y="7.8" width="4.4" height="4.4" rx="1"/></svg>应用<span class="ct mono" id="ctApps">6</span></a>
-      <a data-page="outlets"><svg class="ico" viewBox="0 0 14 14"><circle cx="7" cy="3.4" r="1.9"/><circle cx="3" cy="10.8" r="1.9"/><circle cx="11" cy="10.8" r="1.9"/><path d="M7 5.3v2.2M7 7.5L3.6 9.3M7 7.5l3.4 1.8"/></svg>出口池<span class="ct mono" id="ctOut">4</span></a>
-      <a data-page="log"><svg class="ico" viewBox="0 0 14 14"><path d="M2 3.6h10M2 7h10M2 10.4h6"/></svg>链路日志<span class="ct mono" id="ctLog">12</span></a>
+      <a class="act" data-page="apps"><svg class="ico" viewBox="0 0 14 14"><rect x="1.6" y="2.2" width="4.4" height="4.4" rx="1"/><rect x="8" y="2.2" width="4.4" height="4.4" rx="1"/><rect x="1.6" y="7.8" width="4.4" height="4.4" rx="1"/><rect x="8" y="7.8" width="4.4" height="4.4" rx="1"/></svg>应用<span class="ct mono" id="ctApps">0</span></a>
+      <a data-page="outlets"><svg class="ico" viewBox="0 0 14 14"><circle cx="7" cy="3.4" r="1.9"/><circle cx="3" cy="10.8" r="1.9"/><circle cx="11" cy="10.8" r="1.9"/><path d="M7 5.3v2.2M7 7.5L3.6 9.3M7 7.5l3.4 1.8"/></svg>出口池<span class="ct mono" id="ctOut">0</span></a>
+      <a data-page="log"><svg class="ico" viewBox="0 0 14 14"><path d="M2 3.6h10M2 7h10M2 10.4h6"/></svg>链路日志<span class="ct mono" id="ctLog">0</span></a>
       <a data-page="set"><svg class="ico" viewBox="0 0 14 14"><path d="M2 4.2h6M11 4.2h1M2 9.8h1M6 9.8h6"/><circle cx="9.5" cy="4.2" r="1.5"/><circle cx="4.5" cy="9.8" r="1.5"/></svg>设置</a>
 
       <div class="read">
-        <span class="lbl">引擎读数</span>
+        <p id="guardNote" hidden></p>
+        <span class="lbl">连接概览</span>
         <dl>
-          <dt>受管应用</dt><dd class="mono" id="rdApps">6</dd>
-          <dt>在传输</dt><dd class="mono" id="rdLive">2</dd>
-          <dt>直连放行</dt><dd class="mono" id="rdDirect">3</dd>
-          <dt>代理下行</dt><dd class="mono" id="rdDown">11.0 MB/s</dd>
-          <dt>注入引擎</dt><dd style="color:var(--sig)">就绪</dd>
-          <dt>劫持引擎</dt><dd style="color:var(--txt-3)">未装</dd>
+          <dt>受管应用</dt><dd class="mono" id="rdApps">—</dd>
+          <dt>代理生效</dt><dd class="mono" id="rdLive">—</dd>
+          <dt>直连配置</dt><dd class="mono" id="rdDirect">—</dd>
+          <dt>需处理</dt><dd class="mono" id="rdIssues">—</dd>
         </dl>
       </div>
     </nav>
@@ -419,33 +549,33 @@ body{
         <div class="head">
           <div>
             <h1>应用</h1>
-            <p>每个应用只回答一件事：它走哪个出口。</p>
+            <p id="summary">正在读取本机配置…</p>
           </div>
           <div class="sp"></div>
-          <div class="search"><svg class="ico" viewBox="0 0 14 14" style="position:absolute;left:9px;top:8px;color:var(--txt-3)"><circle cx="6" cy="6" r="4"/><path d="M9.1 9.1L12.4 12.4"/></svg><input id="q" placeholder="过滤应用名或 exe…"></div>
+          <div class="search"><svg class="ico" viewBox="0 0 14 14" style="position:absolute;left:9px;top:8px;color:var(--txt-3)"><circle cx="6" cy="6" r="4"/><path d="M9.1 9.1L12.4 12.4"/></svg><input id="q" aria-label="搜索应用" placeholder="搜索应用名或 exe"></div>
           <div class="seg" id="seg">
             <button class="act" data-f="all">全部</button>
-            <button data-f="live">在传输</button>
+            <button data-f="live">已生效</button>
             <button data-f="direct">直连</button>
             <button data-f="issue">需处理</button>
           </div>
         </div>
         <div class="colhead">
-          <span></span><span>应用</span><span>出口</span><span>近 60 秒</span><span class="r">速率</span><span class="r">接管</span>
+          <span></span><span>应用</span><span>出口</span><span class="history">连接趋势</span><span class="r">状态</span><span class="r">接管</span>
         </div>
-        <div class="list" id="list"></div>
+        <div class="list" id="list"><div class="empty">正在加载应用…</div></div>
       </section>
 
       <!-- --- 出口池 --- -->
       <section class="page" id="p-outlets">
         <div class="head">
-          <div><h1>出口池</h1><p>每个端口钉死一个节点。端口是主键，节点名可以随便改。</p></div>
+          <div><h1>出口池</h1><p>管理本地与远程代理。点击顶栏刷新，可测试出口延迟。</p></div>
           <div class="sp"></div>
           <button class="iconbtn" style="width:auto;padding:0 12px;font-size:12px">+ 新增出口</button>
         </div>
         <div style="overflow:auto;flex:1">
-          <table class="tbl scan" id="outTbl">
-            <thead><tr><th style="width:88px">端口</th><th>绑定节点</th><th style="width:120px">延迟</th><th style="width:96px">存活</th><th style="width:150px">使用中</th><th style="width:64px"></th></tr></thead>
+          <table class="tbl" id="outTbl">
+            <thead><tr><th>出口 / 地址</th><th>延迟</th><th>连通性</th><th>关联应用</th><th>操作</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -453,45 +583,51 @@ body{
 
       <!-- --- 日志 --- -->
       <section class="page" id="p-log">
-        <div class="head"><div><h1>链路日志</h1><p>只记录本机动作与探测结果，不上传。</p></div></div>
+        <div class="head"><div><h1>链路日志</h1><p>本次会话的操作与探测结果，最多保留 100 条。</p></div></div>
         <div class="log mono" id="log"></div>
       </section>
 
       <!-- --- 设置 --- -->
       <section class="page" id="p-set">
-        <div class="head"><div><h1>设置</h1><p>所有默认值都按"不开系统代理、不开 TUN"设定。</p></div></div>
+        <div class="head"><div><h1>设置</h1><p>这里的设置不会更改系统代理或 TUN。</p></div></div>
         <div class="set">
-          <div><div><b>出口不可达时临时直连</b><span>fail-open：避免端口一挂就断网，恢复后自动切回</span></div><button class="sw on"></button></div>
-          <div><div><b>出口探测间隔</b><span class="mono">2 秒 · 探测失败 3 次判定离线</span></div><button class="sw on"></button></div>
-          <div><div><b>内核路径</b><span class="mono">D:\Program Files\Clash Verge\verge-mihomo.exe</span></div><button class="iconbtn" style="width:auto;padding:0 10px;font-size:11px">更改</button></div>
-          <div><div><b>跟随 Clash 当前节点</b><span>出口 7897 不绑定节点，Clash 里切组即生效</span></div><button class="sw on"></button></div>
-          <div><div><b>版本与更新</b><span class="mono" id="setVer">v0.5.1</span></div>
-            <button class="iconbtn" style="width:auto;padding:0 12px;font-size:11.5px" id="setCheck">检查更新</button></div>
-          <div><div><b>开机自启</b><span>以普通权限启动，不申请管理员</span></div><button class="sw"></button></div>
-          <div><div><b>托盘常驻</b><span>关闭窗口时最小化到托盘，分流不中断</span></div><button class="sw on"></button></div>
-          <div><div><b>奶油团子</b><span>表情跟随系统状态；会在空白区间跳；点它摸头会撒娇</span></div><button class="sw on" id="kitSw"></button></div>
+          <div><div><b>开机自启</b><span>登录 Windows 后启动后台守护</span></div><button class="sw" id="autoStart" aria-label="开机自启"></button></div>
+          <div><div><b>状态刷新间隔</b><span>读取进程和连接快照，不主动探测外网</span></div>
+            <select id="interval" aria-label="状态刷新间隔"><option value="5000">5 秒</option><option value="10000">10 秒</option><option value="30000">30 秒</option></select></div>
+          <div><div><b>奶油团子</b><span>点左上角猫咪出窝，长按拖动可固定位置。</span></div><button class="sw on" id="kitSw" aria-label="显示猫咪"></button></div>
+          <div><div><b>版本与更新</b><span class="mono" id="setVer">…</span></div><button class="btn-ghost" id="setCheck">检查更新</button></div>
+          <div><div><b>后台服务</b><span id="guardText">正在检查服务状态…</span></div><button class="btn-ghost" id="guardStart" hidden>启动服务</button></div>
+          <div><div><b>连接统计</b><span>仅统计已建立的 IPv4 TCP 连接。修改分流配置后，已运行的应用需要重启。</span></div></div>
         </div>
       </section>
     </main>
 
     <!-- ================= 右侧：链路示波器 ================= -->
-    <aside class="scope">
+    <aside class="scope" hidden>
       <div class="hd">
-        <div class="t"><h2 id="sName">Antigravity</h2><span class="ex mono" id="sExe">Antigravity.exe</span></div>
+        <div class="app-heading">
+          <span id="sIcon" aria-hidden="true"></span>
+          <div class="t"><h2 id="sName">选择应用</h2><span class="ex mono" id="sExe"></span></div>
+        </div>
         <div class="st live" id="sState"><i class="bar"></i><span id="sText"></span></div>
       </div>
 
       <div class="link" id="link"></div>
 
       <div class="ev">
-        <span class="lbl">启动命令 · 界面所写即实际执行</span>
+        <span class="lbl" id="cmdLabel">启动命令</span>
         <div class="cmd"><code class="mono" id="sCmd"></code><button id="copy">复制</button></div>
         <div class="kv">
-          <div><span>进程</span><b class="mono" id="kProc">8</b></div>
-          <div><span>代理下行</span><b class="mono" id="kDown">2.4 MB/s</b></div>
-          <div><span>直连流量</span><b class="mono" id="kLeak">0 B</b></div>
+          <div><span>进程</span><b class="mono" id="kProc">0</b></div>
+          <div><span>代理连接</span><b class="mono" id="kDown">0</b></div>
+          <div><span>外部直连</span><b class="mono" id="kLeak">0</b></div>
         </div>
         <div class="why live" id="sWhy"><i class="m">i</i><span id="sWhyT"></span></div>
+        <div class="act-row">
+          <button class="btn-primary" id="btnLaunch">启动</button>
+          <button class="btn-ghost" id="btnKill">结束进程</button>
+          <button class="btn-ghost" id="btnRemove">移除</button>
+        </div>
       </div>
     </aside>
 
@@ -502,7 +638,7 @@ body{
 <div class="pop" id="pop">
   <div class="ph"><span class="lbl">选择出口</span><span class="kbd">Esc</span></div>
   <div id="popList"></div>
-  <div class="pf">端口是主键。切换后需重启该应用进程组才生效，AppProxy 会提示并可一键重启。</div>
+  <div class="pf">切换后需重启应用才会使用新出口。</div>
 </div>
 
 <!-- ================= 奶油团子 · 表情=系统状态 · 会跳 ================= -->
@@ -511,286 +647,11 @@ body{
 </div>
 
 <script>
-/* ================= 数据 ================= */
-const OUTLETS=[
-  {id:'us-la',port:21101,label:'美国·洛杉矶',short:'美国·LA',node:'US-LA-01',ms:128},
-  {id:'jp-tyo',port:21102,label:'日本·东京',short:'日本·东京',node:'JP-TYO-03',ms:96},
-  {id:'de-fra',port:21103,label:'德国·法兰克福',short:'德国·法兰',node:'DE-FRA-02',ms:214},
-  {id:'sg-follow',port:7897,label:'新加坡·跟随 Clash',short:'新加坡',node:'新加坡直连 Hy2',ms:71}
-];
-const APPS=[
-  {id:'antigravity',name:'Antigravity',exe:'Antigravity.exe',procs:8,outlet:'us-la',on:true,running:true,engine:'--proxy-server',up:.3,down:2.4},
-  {id:'chrome',name:'Google Chrome',exe:'chrome.exe',procs:14,outlet:'direct',on:false,running:true,engine:'--proxy-server',up:0,down:0},
-  {id:'cursor',name:'Cursor',exe:'Cursor.exe',procs:0,outlet:'jp-tyo',on:true,running:false,engine:'--proxy-server',up:0,down:0},
-  {id:'telegram',name:'Telegram',exe:'Telegram.exe',procs:1,outlet:'us-la',on:true,running:true,engine:'--proxy-server',up:1.1,down:8.6},
-  {id:'wxwork',name:'企业微信',exe:'WXWork.exe',procs:5,outlet:'direct',on:false,running:true,engine:'环境变量',up:0,down:0},
-  {id:'steam',name:'Steam',exe:'steam.exe',procs:3,outlet:'direct',on:false,running:true,engine:'劫持引擎',up:0,down:0,hijack:true}
-];
-const LOGS=[
-  ['13:58:41','INFO','探测 21101 · US-LA-01 · 128ms'],
-  ['13:58:41','INFO','探测 21102 · JP-TYO-03 · 96ms'],
-  ['13:58:40','WARN','21103 · DE-FRA-02 · 214ms 超过 200ms 阈值'],
-  ['13:58:40','INFO','探测 7897 · 新加坡直连 Hy2 · 71ms'],
-  ['13:57:12','INFO','Antigravity 已挂 127.0.0.1:21101 · 覆盖 8 个进程'],
-  ['13:55:03','ERROR','Steam 需劫持引擎 · 驱动未安装 · 已跳过'],
-  ['13:52:30','INFO','Telegram 已挂 127.0.0.1:21101 · 覆盖 1 个进程'],
-  ['13:41:09','INFO','启动 AppProxy · 识别内核 mihomo 1.19.33'],
-  ['13:41:09','INFO','扫描端口 · 命中 7897 / 21101 / 21102 / 21103'],
-  ['13:41:08','INFO','TUN 未启用 · 系统代理 关闭 · 符合预期'],
-  ['13:41:08','INFO','注入引擎就绪 · 劫持引擎未安装'],
-  ['13:41:08','INFO','读取配置 · 6 个应用 · 4 个出口']
-];
-
-let master=true, sel='antigravity', filter='all', q='';
-const $=(s)=>document.querySelector(s);
-const oById=(id)=>OUTLETS.find(o=>o.id===id);
-
-/* 状态判定：单一信号色语义 —— 实心琥珀=在传输 / 空心=未接管 / 红=失败 */
-function stateOf(a){
-  if(!a.on||a.outlet==='direct') return 'direct';
-  if(a.hijack) return 'fail';
-  if(!a.running) return 'idle';
-  // 只有"存在外部直连"才算未生效；纯本地连接（渲染进程互连）不算
-  if(a.ev && a.ev.to_port===0 && a.ev.direct>0) return 'fail';
-  if(a.ev && a.ev.direct>0) return 'leak';   // 有流量绕过代理
-  return 'live';
-}
-function cmdOf(a){
-  const o=oById(a.outlet);
-  if(!o) return `${a.exe}    # 直连：不注入任何参数`;
-  if(a.engine==='环境变量') return `HTTP_PROXY=http://127.0.0.1:${o.port} HTTPS_PROXY=… ${a.exe}`;
-  if(a.engine==='劫持引擎') return `${a.exe}    # 需劫持引擎，当前不可覆盖`;
-  return `${a.exe} --proxy-server=http://127.0.0.1:${o.port}`;
-}
-function whyOf(a){
-  const s=stateOf(a), o=oById(a.outlet);
-  if(s==='live'){
-    if(a.ev && a.ev.to_port===0)
-      return `已挂载到 127.0.0.1:${o.port}，当前没有代理流量（应用空闲），直连 0 条。`;
-    return `已生效。${a.procs} 个进程经 127.0.0.1:${o.port} 出站 ${a.ev?a.ev.to_port:0} 条，直连 0 条。`;
-  }
-  if(s==='leak') return `部分生效。${a.ev.to_port} 条走 ${o.port}，但还有 ${a.ev.direct} 条直连绕过了代理。`
-    + `常见原因：这个应用有多个实例（老实例没参数），或有进程走了 QUIC/WebRTC。`;
-  if(s==='fail'){
-    if(a.hijack) return `无法覆盖。${a.name} 硬编码直连，必须装劫持引擎（第二期）；当前等同于直连。`;
-    return `这个进程在配置生效前就启动了：${a.ev.total} 条连接里 0 条走 ${o.port}，`
-      + `直连泄漏 ${a.ev.direct} 条。点下方【启动并挂载】即可接管（会重启它）。`;
-  }
-  if(s==='idle') return `配置已就绪，进程未运行。启动 ${a.exe} 后自动挂到 ${o.port}，无需手动操作。`;
-  return `选择了直连出口，AppProxy 不注入任何参数。想让它走代理，点左侧出口胶囊换一个端口。`;
-}
-
-/* ================= 迷你流量柱：只有真在传输才有起伏 ================= */
-const hist={};
-APPS.forEach(a=>{hist[a.id]=Array.from({length:24},()=>a.down>0?a.down*(.55+Math.random()*.75):0)});
-function sparkSvg(a){
-  const h=hist[a.id], max=Math.max(...h,1), live=(stateOf(a)==='live'||stateOf(a)==='leak')&&master;
-  const bw=2.2,gap=1.05,W=78,H=24;
-  let r='';
-  h.forEach((v,i)=>{
-    const bh=Math.max(1,v===0?0:(v/max)*(H-2)), y=H-bh;
-    const op=v===0?0:(live?(.28+.72*(i+1)/h.length):.16);
-    r+=`<rect x="${(i*(bw+gap)).toFixed(2)}" y="${y.toFixed(2)}" width="${bw}" height="${bh.toFixed(2)}" rx=".6" fill="${live?'var(--sig)':'var(--txt-3)'}" opacity="${op.toFixed(2)}"/>`;
-  });
-  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${r}</svg>`;
-}
-
-/* ================= 应用列表 ================= */
-function render(){
-  const box=$('#list'); box.innerHTML='';
-  const rows=APPS.filter(a=>{
-    if(q&&!(a.name.toLowerCase().includes(q)||a.exe.toLowerCase().includes(q))) return false;
-    const s=stateOf(a);
-    if(filter==='live') return s==='live';
-    if(filter==='direct') return s==='direct';
-    if(filter==='issue') return s==='fail'||s==='idle';
-    return true;
-  });
-  if(!rows.length){box.innerHTML='<div class="empty">没有符合条件的应用。</div>';}
-  rows.forEach(a=>{
-    const s=stateOf(a), o=oById(a.outlet), live=(s==='live'||s==='leak')&&master;
-    const el=document.createElement('div');
-    el.className='row'+(a.id===sel?' sel':'')+(live?' live':'')+(s==='leak'?' leak':'')+(s==='fail'?' fail':'')+(!master?' paused':'');
-    el.dataset.id=a.id;
-    const rate=live?(a.ev?(a.ev.to_port>0?`代理 ${a.ev.to_port}${a.ev.direct?' · 泄漏 '+a.ev.direct:''}`:'已挂载 · 空闲'):'接管中')
-      :(s==='idle'?'未运行':(s==='fail'?(a.hijack?'未覆盖':'未生效'):'—'));
-    el.innerHTML=`
-      <i class="dot"></i>
-      <div class="nm"><b>${a.name}</b><i class="mono">${a.exe}${a.procs?' · '+a.procs+' 进程':''}</i></div>
-      <button class="outlet ${o?'':'direct'}" data-out="${a.id}">
-        <span class="p mono">${o?o.port:'直连'}</span>
-        <span class="c">${o?o.short:'不经代理'}</span>
-        <svg class="ico sm cv" viewBox="0 0 14 14"><path d="M3.6 5.4L7 8.8l3.4-3.4"/></svg>
-      </button>
-      ${sparkSvg(a)}
-      <div class="rate mono ${live?'':'idle'}">${rate}</div>
-      <button class="sw ${a.on&&a.outlet!=='direct'?'on':''}" data-sw="${a.id}" aria-label="接管开关"></button>`;
-    box.appendChild(el);
-  });
-  // 左下读数
-  const st=APPS.map(stateOf);
-  $('#rdApps').textContent=APPS.length;
-  $('#rdLive').textContent=master?st.filter(s=>s==='live'||s==='leak').length:0;
-  $('#rdDirect').textContent=st.filter(s=>s==='direct').length;
-  const total=master?APPS.reduce((n,a)=>n+((stateOf(a)==='live'||stateOf(a)==='leak')?a.down:0),0):0;
-  $('#rdDown').textContent=total>0?total.toFixed(1)+' MB/s':'未计量';
-  $('#ctApps').textContent=APPS.length;
-  renderScope();
-  kitSync();
-}
-
-/* ================= 链路示波器：应用 → 端口 → 节点 ================= */
-function renderScope(){
-  const a=APPS.find(x=>x.id===sel); if(!a) return;
-  const o=oById(a.outlet), s=stateOf(a), live=(s==='live'||s==='leak')&&master;
-  $('#sName').textContent=a.name;
-  $('#sExe').textContent=a.exe+' · '+a.engine;
-  const stEl=$('#sState'); stEl.className='st '+(s==='leak'?'leak':(live?'live':(s==='fail'?'fail':'')));
-  $('#sText').innerHTML = live ? (s==='leak'
-      ? `<b>部分生效</b> · ${a.ev.to_port} 走代理 / ${a.ev.direct} 条泄漏`
-      : `<b>在传输</b> · ${a.procs} 个进程经 ${o.port}`)
-    : (s==='fail' ? (a.hijack ? `<b>未覆盖</b> · 需劫持引擎` : `<b>未生效</b> · 需重启进程`)
-    : (s==='idle' ? `<b>待启动</b> · 配置已就绪` : `<b>直连</b> · 未接管`));
-  $('#sCmd').textContent=cmdOf(a);
-  $('#kProc').textContent=a.running?a.procs:'0';
-  $('#kDown').textContent=live?a.down.toFixed(1)+' MB/s':'0';
-  $('#kLeak').textContent='0 B';
-  const w=$('#sWhy'); w.className='why '+(live?'live':(s==='fail'?'fail':''));
-  $('#sWhyT').textContent=whyOf(a);
-
-  // SVG 链路
-  const W=308,H=206, x=14, pinX=22;
-  const rows=[
-    {y:34, k:'应用',  v:a.exe, sub:a.running?`${a.procs} 个进程`:'未运行'},
-    {y:103,k:'端口',  v:o?`127.0.0.1:${o.port}`:'—', sub:o?o.label:'直连，不经代理'},
-    {y:172,k:'节点',  v:o?o.node:'—', sub:o?(o.ms==null?'延迟待测':`${o.ms} ms`):'—'}
-  ];
-  const on=[live, live&&!!o, live&&!!o];
-  let svg=`<svg viewBox="0 0 ${W} ${H}">`;
-  // 竖向主干
-  for(let i=0;i<2;i++){
-    const y1=rows[i].y+17, y2=rows[i+1].y-17;
-    svg+=`<line x1="${pinX}" y1="${y1}" x2="${pinX}" y2="${y2}" stroke="${on[i+1]?'var(--sig-line)':'var(--line-2)'}" stroke-width="1" ${on[i+1]?'':'stroke-dasharray="2 3"'}/>`;
-    if(on[i+1]){
-      const dur=(1.9-Math.min(1.2,a.down*.09)).toFixed(2);
-      for(let k=0;k<2;k++)
-        svg+=`<circle r="1.9" fill="var(--sig)"><animate attributeName="cy" from="${y1}" to="${y2}" dur="${dur}s" begin="${(k*dur/2).toFixed(2)}s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;1;0" dur="${dur}s" begin="${(k*dur/2).toFixed(2)}s" repeatCount="indefinite"/></circle>`;
-    }
-  }
-  rows.forEach((r,i)=>{
-    const act=on[i];
-    svg+=`
-      <circle cx="${pinX}" cy="${r.y}" r="4.5" fill="${act?'var(--sig)':'var(--panel)'}" stroke="${act?'var(--sig)':'var(--line-2)'}" stroke-width="1.4"/>
-      ${act?`<circle cx="${pinX}" cy="${r.y}" r="4.5" fill="none" stroke="var(--sig)" stroke-width="1" opacity="0"><animate attributeName="r" from="4.5" to="10" dur="2.2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".5;0" dur="2.2s" repeatCount="indefinite"/></circle>`:''}
-      <text x="${x+26}" y="${r.y-9}" font-size="9.5" fill="var(--txt-3)" letter-spacing="1.2" font-weight="600">${r.k.toUpperCase()}</text>
-      <text x="${x+26}" y="${r.y+6}" font-size="13" fill="${act?'var(--txt)':'var(--txt-3)'}" font-weight="600" font-family="Cascadia Mono,Consolas,monospace">${r.v}</text>
-      <text x="${x+26}" y="${r.y+21}" font-size="10.5" fill="var(--txt-3)">${r.sub}</text>
-      <line x1="${W-14-70}" y1="${r.y-20}" x2="${W-14}" y2="${r.y-20}" stroke="var(--line)" stroke-width="1"/>`;
-  });
-  svg+=`</svg>`;
-  $('#link').innerHTML=svg;
-}
-
-/* ================= 出口弹层 ================= */
-const pop=$('#pop');
-function openPop(btn,id){
-  const a=APPS.find(x=>x.id===id);
-  const CK='<svg class="ico sm" viewBox="0 0 14 14"><path d="M2.8 7.4l3 3 5.4-6"/></svg>';
-  $('#popList').innerHTML =
-    `<div class="it ${a.outlet==='direct'?'cur':''}" data-pick="${id}|direct"><span class="p mono">直连</span><span class="n">不经代理</span><span class="ms"></span><span class="ck">${a.outlet==='direct'?CK:''}</span></div>`
-    + OUTLETS.map(o=>`<div class="it ${a.outlet===o.id?'cur':''}" data-pick="${id}|${o.id}"><span class="p mono">${o.port}</span><span class="n">${o.label}</span><span class="ms mono">${o.ms}ms</span><span class="ck">${a.outlet===o.id?CK:''}</span></div>`).join('');
-  const r=btn.getBoundingClientRect();
-  pop.classList.add('on');
-  const pw=292, left=Math.min(r.left, innerWidth-pw-12);
-  pop.style.left=left+'px';
-  pop.style.top=Math.min(r.bottom+5, innerHeight-pop.offsetHeight-10)+'px';
-}
-function closePop(){pop.classList.remove('on')}
-pop.addEventListener('click',e=>{
-  const it=e.target.closest('[data-pick]'); if(!it) return;
-  const [id,oid]=it.dataset.pick.split('|');
-  const a=APPS.find(x=>x.id===id);
-  a.outlet=oid; a.on = oid!=='direct';
-  if(oid!=='direct'){a.down=+(.4+Math.random()*6).toFixed(1);hist[a.id]=hist[a.id].map(()=>a.down*(.5+Math.random()*.8));}
-  else {a.down=0;a.up=0;hist[a.id]=Array(24).fill(0);}
-  closePop(); render(); kitMode('wag',1800);
-});
-
-/* ================= 事件 ================= */
-$('#list').addEventListener('click',e=>{
-  const out=e.target.closest('[data-out]');
-  if(out){e.stopPropagation();openPop(out,out.dataset.out);return;}
-  const sw=e.target.closest('[data-sw]');
-  if(sw){
-    e.stopPropagation();
-    const a=APPS.find(x=>x.id===sw.dataset.sw);
-    if(a.outlet==='direct'){a.outlet='us-la';a.on=true;}
-    else a.on=!a.on;
-    if(stateOf(a)==='live'&&a.down===0){a.down=+(.4+Math.random()*5).toFixed(1);hist[a.id]=hist[a.id].map(()=>a.down*(.5+Math.random()*.8));}
-    if(stateOf(a)!=='live'){a.down=0;hist[a.id]=Array(24).fill(0);}
-    render();return;
-  }
-  const row=e.target.closest('.row'); if(row){sel=row.dataset.id;render();
-      const lk=kitSpots().find(p=>p.kind==='scope');
-      if(lk&&KIT.on) kitJump(lk);
-      if(stateOf(APPS.find(x=>x.id===sel))==='fail')kitMode('alert',3000);}
-});
-document.addEventListener('click',e=>{if(!e.target.closest('#pop')&&!e.target.closest('[data-out]'))closePop()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closePop()});
-$('#master').addEventListener('click',e=>{master=!master;e.currentTarget.classList.toggle('on',master);render()});
-$('#q').addEventListener('input',e=>{q=e.target.value.trim().toLowerCase();render()});
-$('#seg').addEventListener('click',e=>{
-  const b=e.target.closest('button'); if(!b)return;
-  filter=b.dataset.f;[...$('#seg').children].forEach(x=>x.classList.toggle('act',x===b));render();
-});
-document.querySelectorAll('.nav a').forEach(a=>a.addEventListener('click',()=>{
-  document.querySelectorAll('.nav a').forEach(x=>x.classList.remove('act'));a.classList.add('act');
-  document.querySelectorAll('.page').forEach(p=>p.classList.remove('act'));
-  $('#p-'+a.dataset.page).classList.add('act');
-}));
-$('#theme').addEventListener('click',()=>{
-  const h=document.documentElement;
-  h.dataset.theme = h.dataset.theme==='dark'?'light':'dark';
-});
-$('#copy').addEventListener('click',e=>{  const t=$('#sCmd').textContent;
-  navigator.clipboard?.writeText(t);
-  e.currentTarget.textContent='已复制';setTimeout(()=>e.currentTarget.textContent='复制',1200);
-});
-$('#kitSw').addEventListener('click',e=>{
-  KIT.on=!KIT.on; e.currentTarget.classList.toggle('on',KIT.on);
-  KIT.el.classList.toggle('off',!KIT.on);
-  if(KIT.on) kitBoot(); else clearTimeout(KIT.timer);
-});
-$('#refresh').addEventListener('click',e=>{
-  e.currentTarget.style.transition='transform .5s';e.currentTarget.style.transform='rotate(360deg)';
-  setTimeout(()=>e.currentTarget.style.transform='',520);
-  OUTLETS.forEach(o=>o.ms=Math.max(48,Math.round(o.ms*(.82+Math.random()*.36))));
-  renderOutlets();render(); kitMode('busy',1500);
-});
-
-/* ================= 出口池表 ================= */
-function renderOutlets(){
-  const tb=$('#outTbl tbody'); tb.innerHTML='';
-  OUTLETS.forEach(o=>{
-    const users=APPS.filter(a=>a.outlet===o.id).map(a=>a.name);
-    const pct=Math.min(100,Math.round(o.ms/260*100));
-    tb.insertAdjacentHTML('beforeend',`
-      <tr>
-        <td class="mono"><b style="font-size:13.5px">${o.port}</b></td>
-        <td><b>${o.label}</b> <span class="mono" style="color:var(--txt-3)">· ${o.node}</span></td>
-        <td><div style="display:flex;align-items:center;gap:9px"><div class="bar"><i style="width:${pct}%"></i></div><span class="mono">${o.ms} ms</span></div></td>
-        <td><span style="color:var(--sig)">● 在线</span></td>
-        <td>${users.length?users.join('、'):'<span style="color:var(--txt-4)">未使用</span>'}</td>
-        <td style="text-align:right"><button class="iconbtn" style="width:26px;height:26px" aria-label="更多"><svg class="ico sm" viewBox="0 0 14 14"><path d="M3 7h.01M7 7h.01M11 7h.01" stroke-width="2"/></svg></button></td>
-      </tr>`);
-  });
-  $('#ctOut').textContent=OUTLETS.length;
-}
-function renderLog(){
-  $('#log').innerHTML=LOGS.map(l=>`<div><span class="ts">${l[0]}</span><span class="lv ${l[1]}">${l[1]}</span><span class="m">${l[2]}</span></div>`).join('');
-  $('#ctLog').textContent=LOGS.length;
-}
-
+const OUTLETS=[], APPS=[];
+let master=true, sel=null, filter='all', q='';
+const $=s=>document.querySelector(s);
+const oById=id=>OUTLETS.find(o=>o.id===id);
+const reduced=matchMedia('(prefers-reduced-motion:reduce)');
 /* ================= 奶油团子 · 有窝、有岗位、尺寸随岗位变 ================= */
 const KBASE=156, KFX=78, KFY=136;   // 156 盒；脚在 (78,136) = origin 50%/87.2%
 const HOME_SIZE=30, HOME_F=HOME_SIZE/KBASE;
@@ -829,13 +690,13 @@ function kitSpots(){
   const h=kitHomeSpot(); if(h) out.push(h);
   // 物理规则：脚踩真实分隔线，身体落在线上的空白里
   const rd=document.querySelector('.read');
-  if(rd){const r=rd.getBoundingClientRect();
+  if(rd && rd.offsetWidth){const r=rd.getBoundingClientRect();
     out.push({fx:Math.round(r.left+46),fy:Math.round(r.top-1),size:56,kind:'gauge'});}
   const ev=document.querySelector('.ev');
-  if(ev){const r=ev.getBoundingClientRect();
+  if(ev && ev.offsetWidth && ev.getBoundingClientRect().top > 400){const r=ev.getBoundingClientRect();
     out.push({fx:Math.round(r.left+70),fy:Math.round(r.top-1),size:84,kind:'scope'});}
   const list=$('#list'), lr=list.getBoundingClientRect();
-  out.push({fx:Math.round(lr.left+104),fy:Math.round(innerHeight-10),size:120,kind:'stage'});
+  if(list.offsetWidth && lr.height-list.children.length*62>140) out.push({fx:Math.round(lr.left+104),fy:Math.round(lr.bottom-10),size:120,kind:'stage'});
   return out;
 }
 function kitPlace(fx,fy,size){
@@ -856,7 +717,7 @@ function kitGhost(){
   setTimeout(()=>g.remove(),640);
 }
 function kitJump(spot){
-  if(KIT.busy||!spot||!KIT.on) return;
+  if(KIT.busy||!spot||!KIT.on||reduced.matches) return;
   KIT.busy=true; clearTimeout(KIT.timer);
   if(KIT.home){                       // 出窝：从 logo 处以极小尺寸冒出
     kitSetHome(false);
@@ -896,7 +757,7 @@ function kitJump(spot){
 }
 function kitSchedule(){
   clearTimeout(KIT.timer);
-  if(!KIT.on) return;
+  if(!KIT.on||reduced.matches) return;
   KIT.timer=setTimeout(()=>{
     const all=kitSpots(), home=all.find(p=>p.kind==='home');
     if(!anyLive()){                                   // 无流量 → 回窝打盹
@@ -916,21 +777,23 @@ KIT.el.addEventListener('click',()=>{
   KIT.el.classList.remove('pet'); void KIT.el.offsetWidth; KIT.el.classList.add('pet');
   kitMode('love',2600);
 });
-addEventListener('resize',()=>{ if(!KIT.busy) kitBoot(); });
 
-/* 真实数据由 real.js 接管：/api/state 轮询，不再模拟流量 */
-renderOutlets();renderLog();render();kitBoot();kitAuto();
+
 </script>
+<div id="problem" role="alert" hidden><span>未能加载界面</span><button type="button" onclick="location.reload()">重新加载</button></div>
+<div id="notice" role="status"></div>
+<dialog id="confirmAction">
+  <h2></h2><p></p>
+  <form method="dialog"><button class="btn-ghost" value="cancel" autofocus>取消</button><button class="btn-primary" value="ok">确认</button></form>
+</dialog>
+<script>
+setTimeout(()=>{if(!document.body.dataset.ready) $('#problem').hidden=false},8000);
+</script>
+<script src="real.js"></script>
 <script src="outlet-add.js"></script>
 <script src="kitty-drag.js"></script>
-<script src="real.js"></script>
 <script src="update.js"></script>
 <script src="paws.js"></script>
 <script src="add.js"></script>
-<script>
-// ?page=outlets / ?page=set 可直接定位到某页（也给截图与调试用）
-(function(){const pg=new URLSearchParams(location.search).get('page');
-if(!pg)return;const a=document.querySelector(`[data-page="${pg}"]`);if(a)setTimeout(()=>a.click(),120);})();
-</script>
 </body>
 </html>

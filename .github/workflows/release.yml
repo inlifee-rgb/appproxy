@@ -24,9 +24,10 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Sync version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          export VERSION="${GITHUB_REF_NAME#v}"
           python - <<'PY'
           import io, os, re
           v = os.environ.get("VERSION") or os.environ["GITHUB_REF_NAME"].lstrip("vV")
@@ -39,21 +40,22 @@ jobs:
         env:
           VERSION: ${{ github.ref_name }}
 
-      - name: Build exe
-        shell: bash
+      - name: Build portable and per-user installer
+        shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --onefile --noconsole --name AppProxy \
-            --icon assets/app.ico \
-            --add-data "assets/config.default.json;." \
-            --add-data "app/web;app/web" \
-            --hidden-import psutil --hidden-import webview \
-            --hidden-import webview.platforms.edgechromium \
-            --hidden-import requests --exclude-module tkinter \
-            --distpath dist --workpath build entry.py
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+          ./installer/build.ps1
 
       - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/AppProxy.exe
+          files: |
+            dist/AppProxy.exe
+            dist/AppProxy.exe.sha256
+            dist/AppProxy-Setup-*.exe
+            dist/AppProxy-Setup-*.exe.sha256
           generate_release_notes: true
           draft: false

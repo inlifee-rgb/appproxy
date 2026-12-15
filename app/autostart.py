@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,20 +13,30 @@ VALUE_NAME = "AppProxy"
 
 
 def command_line() -> str:
-    if getattr(sys, "frozen", False):
-        return f'"\\"{sys.executable}\\" --tray"'
-    entry = Path(__file__).resolve().parent.parent / "entry.py"
-    return f'"\\"{sys.executable}\\" \\"{entry}\\" --tray"'
+    args = [sys.executable]
+    if not getattr(sys, "frozen", False):
+        args.append(str(Path(__file__).resolve().parent.parent / "entry.py"))
+    return subprocess.list2cmdline([*args, "--tray"])
 
 
-def is_enabled() -> bool:
+def registered() -> str:
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
             v, _ = winreg.QueryValueEx(k, VALUE_NAME)
-            return bool(v)
+            return v
     except OSError:
-        return False
+        return ""
+
+
+def installed() -> bool:
+    return getattr(sys, "frozen", False) and Path(sys.executable).with_name("AppProxy.install").is_file()
+
+
+def is_enabled() -> bool:
+    value = registered().strip().casefold()
+    return value == command_line().casefold() or (
+        getattr(sys, "frozen", False) and value == f'"{sys.executable}" --tray'.casefold())
 
 
 def enable() -> bool:
@@ -41,8 +52,11 @@ def enable() -> bool:
 def disable() -> bool:
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.DeleteValue(k, VALUE_NAME)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            try:
+                winreg.DeleteValue(k, VALUE_NAME)
+            except FileNotFoundError:
+                pass
         return True
     except OSError:
         return False

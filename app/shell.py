@@ -1,29 +1,20 @@
 """pywebview 薄壳：界面 + 确保守护在跑。迁 Tauri 时只换这一层。"""
 from __future__ import annotations
 
-import os
-import socket
-import subprocess
+import ctypes
 import sys
+import threading
 import time
+import webbrowser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import psutil  # noqa: E402
 
-from app import server  # noqa: E402
+from app import server, runtime  # noqa: E402
 
 PORT = server.PORT
-
-
-def port_open(port: int) -> bool:
-    """只测 TCP 连通 —— 仅用于"等端口就绪"。"""
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-            return True
-    except OSError:
-        return False
 
 
 def app_alive(port: int) -> bool:
@@ -35,145 +26,168 @@ def app_alive(port: int) -> bool:
     import json as _json
     import urllib.request
     try:
-        with urllib.request.urlopen(
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
                 f"http://127.0.0.1:{port}/api/ping", timeout=2) as r:
-            return _json.loads(r.read()).get("app") == "appproxy"
+            return _json.loads(r.read(4096)).get("app") == "appproxy"
     except Exception:                                  # noqa: BLE001
         return False
 
 
-def daemon_running() -> bool:
-    """找一个进程：命令行含 --daemon，且与我们同名。"""
-    me = Path(sys.executable).name.lower()
-    for p in psutil.process_iter(["pid", "name", "cmdline"]):
+def daemon_status() -> str:
+    # 同用户安装的另一份 AppProxy 可能已经在管理默认配置，不能并行接管。
+    frozen = getattr(sys, "frozen", False)
+    default_dir = ctypes.create_unicode_buffer(32768)
+    if sys.platform == "win32":
+        ctypes.windll.shell32.SHGetFolderPathW(None, 26, None, 0, default_dir)
+    shared = frozen and server.CONFIG.parent.parent == Path(default_dir.value)
+    me = psutil.Process()
+    for p in psutil.process_iter(["name"]):
         try:
-            if (p.info.get("name") or "").lower() != me:
+            if (p.info["name"] or "").lower() != Path(sys.executable).name.lower():
                 continue
-            if "--daemon" in (p.info.get("cmdline") or []):
-                return True
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            args = p.cmdline()
+            if not ("--daemon" in args or "--tray" in args) or p.username() != me.username():
+                continue
+            if Path(p.exe()) == Path(sys.executable) and (
+                    frozen or str(server.ROOT / "entry.py") in args):
+                return "running"
+            if shared:
+                return "external"
+        except (psutil.Error, OSError):
             continue
-    return False
+    return "stopped"
 
 
 def ensure_daemon() -> None:
     """关掉界面也要继续分流，所以守护跑在独立进程里。"""
-    if daemon_running():
+    server.guard_status = daemon_status()
+    if server.guard_status != "stopped":
         return
-    if getattr(sys, "frozen", False):
-        cmd = [sys.executable, "--daemon"]
-    else:
-        cmd = [sys.executable,
-               str(Path(__file__).resolve().parent.parent / "entry.py"), "--daemon"]
-    # PyInstaller onefile 会把 _PYI_* 变量传给子进程，子进程会误判自己
-    # 是解压阶段的辅助进程而立刻退出。必须清掉。
-    env = {k: v for k, v in os.environ.items() if not k.startswith("_PYI")}
     try:
-        subprocess.Popen(cmd, creationflags=0x08000000, env=env,
-                         cwd=str(Path(sys.executable).parent),
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        runtime.spawn("--tray")
+        server.guard_status = "running"
     except OSError as e:
         print("守护启动失败:", e, file=sys.stderr)
 
 
-def main(debug: bool = False) -> None:
-    import webview
+URL = f"http://127.0.0.1:{PORT}/"
 
+
+def _message(text, flags=0x10):
+    return ctypes.windll.user32.MessageBoxW(0, text, "AppProxy", flags)
+
+
+def _start_service():
+    from app import win_tcp
+    # Windows 允许 SO_REUSEADDR 的两个套接字竞争同一端口，先区分活跃监听和 TIME_WAIT。
+    if any(r.state == 2 and r.lport == PORT and r.lip in ("127.0.0.1", "0.0.0.0")
+           for r in win_tcp.rows()):
+        if app_alive(PORT):
+            return None
+        raise RuntimeError(f"端口 {PORT} 已被其他程序占用，请释放端口后重新打开。")
+    try:
+        service = server.serve(PORT, block=False)
+    except OSError:
+        if app_alive(PORT):
+            return None
+        raise RuntimeError(f"端口 {PORT} 已被其他程序占用，请释放端口后重新打开。") from None
     if not app_alive(PORT):
-        try:
-            server.serve(PORT, block=False)
-        except OSError as e:
-            # 端口被别的进程占着：不弹黑窗口，直接说清楚
-            import ctypes
-            ctypes.windll.user32.MessageBoxW(
-                0,
-                f"端口 {PORT} 被占用，AppProxy 无法启动界面。\n\n"
-                "请先关掉已有的 AppProxy 实例（任务管理器里结束 AppProxy.exe），再重试。",
-                "AppProxy", 0x10)
-            return
-        # 等服务真的就绪（并且确认是本程序在应答）
-        for _ in range(80):
-            if app_alive(PORT):
-                break
-            time.sleep(0.1)
-    # 自动发现放后台：先让界面出来，探到端口再刷新，别让朋友对着白屏等
-    import threading
+        service.shutdown()
+        service.server_close()
+        raise RuntimeError("本地服务未能正常响应，请重新打开 AppProxy。")
     threading.Thread(target=server.bootstrap, daemon=True).start()
     ensure_daemon()
-    if getattr(sys, "frozen", False):
+    return service
+
+
+def _browser(owns_service):
+    if not webbrowser.open(URL):
+        _message(f"无法打开默认浏览器，请在浏览器访问 {URL}")
+    # 浏览器版没有控制台。最后一个标签关闭、轮询停止后释放端口。
+    shutdown = runtime.listen("window")
+    while owns_service and time.monotonic() - server.last_activity < 120:
+        if runtime.kernel.WaitForSingleObject(shutdown, 1500) == 0:
+            break
+
+
+def open_in_browser() -> None:
+    try:
+        service = _start_service()
         try:
-            from app import autostart
-            if not autostart.is_enabled():
+            _browser(bool(service))
+        finally:
+            if service:
+                service.shutdown()
+                service.server_close()
+    except RuntimeError as exc:
+        _message(str(exc))
+
+
+def main(debug: bool = False) -> None:
+    from app import paths
+    try:
+        service = _start_service()
+    except RuntimeError as exc:
+        _message(str(exc))
+        return
+    if not service:
+        user = ctypes.windll.user32
+        hwnd = user.FindWindowW(None, "AppProxy")
+        if hwnd:
+            if user.IsIconic(hwnd):
+                user.ShowWindow(hwnd, 9)
+            user.SetForegroundWindow(hwnd)
+        else:
+            _browser(False)
+        return
+
+    if getattr(sys, "frozen", False) and server.guard_status != "external":
+        from app import autostart
+        try:
+            # 首次安装保持原行为。用户关闭后不再在每次启动时重写。
+            if (not autostart.installed() and server.load_config().get("ui", {}).get("autostart", True)
+                    and not autostart.registered()):
                 autostart.enable()
-        except Exception:                      # noqa: BLE001 自启失败不影响主功能
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
             pass
 
-    # WebView2 的 user data folder 必须固定：
-    #   默认每次启动都用临时目录 ⇒ 多实例会争抢、且 localStorage 每次清空
-    #   （猫的停驻位置就是靠 localStorage 记的，必须持久化）
-    from app import paths as _paths
-    store = _paths.data_dir() / "webview"
-    store.mkdir(parents=True, exist_ok=True)
+    closed = threading.Event()
+    shutdown = runtime.listen("window")
 
-    webview.create_window(
-        "AppProxy",
-        f"http://127.0.0.1:{PORT}/",
-        width=1280,
-        height=820,
-        min_size=(1180, 720),
-        background_color="#F2F3F1",
-        text_select=False,
-    )
-    def _guard_blank() -> None:
-        """页面若没渲染出来，在窗口里给出可读的原因，而不是一块白板。"""
-        import time as _t
-        _t.sleep(4)
-        try:
-            ok = webview.windows[0].evaluate_js(
-                "!!document.getElementById('kitty') && document.readyState")
-        except Exception:                              # noqa: BLE001
-            ok = None
-        if ok:
-            return
-        try:
-            webview.windows[0].load_html(
-                "<body style='font:14px/1.8 system-ui;padding:40px;color:#4B3943;"
-                "background:#F2F3F1'><h3>界面没能加载</h3>"
-                "<p>本地服务地址 http://127.0.0.1:18105/ 没有正常返回。</p>"
-                "<p>请关闭所有 AppProxy 进程后重新打开；若仍不行，"
-                "删除 %APPDATA%\\AppProxy\\webview 再试。</p>"
-                "<p style='color:#8A969B'>AppProxy 自带本地服务，"
-                "不需要联网。</p></body>")
-        except Exception:                              # noqa: BLE001
-            pass
+    def wait_for_shutdown():
+        if runtime.kernel.WaitForSingleObject(shutdown, -1) == 0 and not closed.is_set():
+            window.destroy()
 
-    webview.start(_guard_blank, debug=debug, private_mode=False, storage_path=str(store))
+
+    def stop_service():
+        if not closed.is_set():
+            closed.set()
+            service.shutdown()
+            service.server_close()
+
+    def check_paint():
+        # 不能在卡死的 JS 线程上执行 evaluate_js 来判断同一线程是否卡死。
+        if not server.painted.wait(12) and not closed.is_set():
+            if _message("界面未完成绘制。是否用默认浏览器打开？请保持此窗口开启。", 0x24) == 6:
+                _browser(False)
+
+    try:
+        import webview
+        store = paths.data_dir() / "webview"
+        store.mkdir(parents=True, exist_ok=True)
+        window = webview.create_window("AppProxy", URL, width=1280, height=820,
+                                       min_size=(820, 580), background_color="#F2F3F1")
+        window.events.closing += stop_service
+        threading.Thread(target=check_paint, daemon=True).start()
+        threading.Thread(target=wait_for_shutdown, daemon=True).start()
+        webview.start(debug=debug, private_mode=False, storage_path=str(store))
+    except Exception:
+        if not closed.is_set():
+            server.painted.set()
+            _browser(True)
+    finally:
+        stop_service()
 
 
 if __name__ == "__main__":
     main()
-
-
-def open_in_browser() -> None:
-    """在系统浏览器里打开界面（不创建 WebView2 窗口）。
-
-    用途：分辨"白板"是本地服务没起来，还是 WebView2 渲染不出来。
-    浏览器里能正常显示 ⇒ 服务与前端没问题，问题在 WebView2。
-    """
-    import webbrowser
-    if not app_alive(PORT):
-        server.serve(PORT, block=False)
-        for _ in range(80):
-            if app_alive(PORT):
-                break
-            time.sleep(0.1)
-    import threading
-    threading.Thread(target=server.bootstrap, daemon=True).start()
-    ensure_daemon()
-    webbrowser.open(f"http://127.0.0.1:{PORT}/")
-    print(f"已在浏览器打开 http://127.0.0.1:{PORT}/  （关闭此窗口即停止服务）")
-    try:
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        pass

@@ -21,7 +21,7 @@ from typing import Any
 
 import requests
 
-APP_VERSION = "0.5.1"
+APP_VERSION = "0.7.0"
 
 DEFAULT_REPO = "inlifee-rgb/appproxy"   # 打包进 exe，用户开箱即可检查更新
 TIMEOUT = 8
@@ -53,13 +53,8 @@ def newer(remote: str, local: str) -> bool:
 
 
 def _pick_asset(release: dict) -> str | None:
-    """优先选 .exe，其次任意 zip。"""
-    assets = release.get("assets") or []
-    exe = next((a for a in assets if str(a.get("name", "")).lower().endswith(".exe")), None)
-    if exe:
-        return exe.get("browser_download_url")
-    zipf = next((a for a in assets if str(a.get("name", "")).lower().endswith(".zip")), None)
-    return zipf.get("browser_download_url") if zipf else None
+    return next((a.get("browser_download_url") for a in release.get("assets", [])
+                 if str(a.get("name", "")).lower() == "appproxy.exe"), None)
 
 
 def check(current: str | None = None) -> dict[str, Any]:
@@ -107,6 +102,9 @@ def check(current: str | None = None) -> dict[str, Any]:
 
     # 3) 强制判定
     min_ok = policy.get("min_supported")
+    if min_ok and newer(min_ok, cur) and newer(min_ok, out["latest"]):
+        out["error"] = out["error"] or "尚无符合最低版本的安装包"
+        out["url"] = None
     if min_ok and newer(min_ok, cur):
         out["mandatory"] = True
         out["hasUpdate"] = True
@@ -128,13 +126,23 @@ def apply(url: str) -> dict[str, Any]:
     if not getattr(sys, "frozen", False):
         return {"ok": False, "message": "开发模式下不执行自替换"}
 
+    latest = check()
+    if not latest["hasUpdate"] or latest["url"] != url or not url.startswith(
+            f"https://github.com/{repo()}/releases/download/"):
+        return {"ok": False, "message": "下载地址已失效，请重新检查更新"}
     target = Path(sys.executable)
-    tmp = Path(tempfile.gettempdir()) / "AppProxy-update.exe"
+    tmp = Path(tempfile.mkdtemp(prefix="appproxy-")) / "AppProxy-update.exe"
     try:
+        import hashlib
+        checksum = requests.get(url + ".sha256", timeout=TIMEOUT)
+        checksum.raise_for_status()
+        expected = checksum.text.strip().split()[0].lower()
+        digest = hashlib.sha256()
         with requests.get(url, stream=True, timeout=60) as resp:
             resp.raise_for_status()
             with tmp.open("wb") as f:
                 for chunk in resp.iter_content(1 << 16):
+                    digest.update(chunk)
                     f.write(chunk)
     except Exception as e:                             # noqa: BLE001
         return {"ok": False, "message": f"下载失败：{e.__class__.__name__}"}
@@ -142,15 +150,19 @@ def apply(url: str) -> dict[str, Any]:
     if tmp.stat().st_size < 1024 * 1024:
         return {"ok": False, "message": "下载文件异常（体积过小）"}
 
-    bat = Path(tempfile.gettempdir()) / "appproxy-update.cmd"
+    if digest.hexdigest() != expected:
+        return {"ok": False, "message": "安装包校验失败，已取消更新"}
+    bat = tmp.with_suffix(".cmd")
     bat.write_text(
         "@echo off\r\n"
         "chcp 65001 >nul\r\n"
-        "timeout /t 2 /nobreak >nul\r\n"
-        f'move /y "{tmp}" "{target}" >nul\r\n'
+        "for /L %%n in (1,1,20) do (\n"
+        "  ping -n 2 127.0.0.1 >nul\n"
+        f'  move /y "{tmp}" "{target}" >nul && goto restart\n'
+        ")\n:restart\n"
         f'start "" "{target}"\r\n'
         "del \"%~f0\"\r\n",
-        encoding="utf-8",
+        encoding="utf-8", newline="",
     )
     subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x08000000)
     return {"ok": True, "message": "已下载，正在重启完成升级"}

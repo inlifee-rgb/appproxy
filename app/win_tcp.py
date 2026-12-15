@@ -95,17 +95,23 @@ def _rows_psutil() -> list[Row]:
     return out
 
 
-def evidence(all_rows: Iterable[Row], pids: set[int], port: int | None) -> dict:
+def evidence(all_rows: Iterable[Row], pids: set[int], port: int | None, host: str = "127.0.0.1") -> dict:
     """按 pid 统计连接走向：走了目标端口的、直连外部泄漏的。"""
     total = to_port = direct = 0
     remote_ports: dict[int, int] = {}
     sample: list[str] = []
+    addresses = set()
+    if port is not None:
+        try:
+            addresses = set(socket.gethostbyname_ex(host)[2])
+        except OSError:
+            pass
     for r in all_rows:
         if r.pid not in pids or r.state != MIB_TCP_STATE_ESTAB:
             continue
         total += 1
         remote_ports[r.rport] = remote_ports.get(r.rport, 0) + 1
-        if port is not None and r.rport == port:
+        if port is not None and r.rport == port and r.rip in addresses:
             to_port += 1
         elif r.rip and not (r.rip.startswith("127.") or r.rip == "0.0.0.0"):
             direct += 1

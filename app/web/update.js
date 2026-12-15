@@ -29,7 +29,7 @@
     <div class="upd-card">
       <div class="upd-hd">
         <span class="lbl" id="updTitle">发现新版本</span>
-        <span class="kbd" id="updClose">Esc</span>
+        <span class="kbd" id="updClose" role="button" tabindex="0">Esc</span>
       </div>
       <div class="upd-body">
         <div class="upd-ver" id="updVer"></div>
@@ -60,7 +60,7 @@
   .upd-mask{position:fixed;inset:0;z-index:200;display:none;place-items:center;
     background:rgba(12,16,20,.42);backdrop-filter:blur(2px)}
   .upd-mask.on{display:grid}
-  .upd-card{width:460px;max-height:74vh;display:flex;flex-direction:column;
+  .upd-card{width:min(460px,92vw);max-height:74vh;display:flex;flex-direction:column;
     background:var(--panel);border:1px solid var(--line-2);border-radius:6px;
     box-shadow:0 28px 70px -20px rgba(0,0,0,.55);overflow:hidden}
   .upd-hd{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;
@@ -76,13 +76,7 @@
     background:var(--panel-2)}
   .upd-hint{flex:1;font-size:11px;color:var(--txt-3)}
   .upd-hint.warn{color:var(--bad)}
-  .btn-primary{height:30px;padding:0 14px;border:1px solid var(--sig-line);border-radius:3px;
-    background:var(--sig-dim);color:var(--sig);font-size:12px;font-weight:600;cursor:pointer}
-  .btn-primary:hover{background:var(--sig);color:var(--bg)}
-  .btn-primary:disabled{opacity:.55;cursor:default}
-  .btn-ghost{height:30px;padding:0 12px;border:1px solid var(--line);border-radius:3px;
-    background:transparent;color:var(--txt-2);font-size:12px;cursor:pointer}
-  .btn-ghost:hover{border-color:var(--line-2);color:var(--txt)}`;
+`;
   document.head.appendChild(style);
   document.body.appendChild(mask);
 
@@ -112,9 +106,6 @@
       b.dataset.bound = '1';
       b.addEventListener('click', () => poll(true));
     }
-    const sv = document.getElementById('setVer');
-    const av = document.getElementById('appVer');
-    if (sv && av) sv.textContent = av.textContent;
   }
 
   function bindVersion() {
@@ -143,8 +134,11 @@
   function show(s) {
     state = s;
     mandatory = !!s.mandatory;
+    const button = document.getElementById('updNow');
+    button.disabled=false;
+    button.textContent=s.url?'立即更新':'重新检查';
     document.getElementById('updVer').innerHTML =
-      `当前 <b>v${s.current}</b> → 最新 <b>v${s.latest}</b>`;
+      `当前 <b>v${escapeText(s.current)}</b> → 最新 <b>v${escapeText(s.latest)}</b>`;
     document.getElementById('updNotes').innerHTML = s.notes
       ? md(s.notes) : '（这个版本没有填写更新说明）';
     document.getElementById('updTitle').textContent =
@@ -157,16 +151,21 @@
       ? '当前版本低于最低支持版本，必须更新后才能继续使用。'
       : '';
     mask.classList.add('on');
+    document.querySelector('.win').inert=true;
+    button.focus();
   }
 
   function close() {
     if (mandatory) return;
+    if (mask.classList.contains('on')) document.querySelector('.win').inert=false;
     mask.classList.remove('on');
   }
 
   async function doUpdate() {
     const btn = document.getElementById('updNow');
     if (!state || !state.url) {
+      await poll(true);
+      if (state?.url) return;
       const hint = document.getElementById('updHint');
       hint.className = 'upd-hint warn';
       hint.textContent = '这个 Release 没有可下载的 exe，请手动到 Releases 页面下载。';
@@ -204,20 +203,24 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 
   async function poll(manual) {
+    if (poll.pending) { if (manual) tip("正在检查更新…"); return; }
+    poll.pending=true;
     if (manual) tip('正在检查更新…');
     try {
       const r = await fetch('/api/update').then(x => x.json());
-      if (!r) return;
+      if (!r || r.ok===false) throw Error('检查失败');
       if (manual && r.error && !r.hasUpdate) {
         tip('检查失败：' + r.error, true);
         return;
       }
+      if (!r.hasUpdate && !r.error) { badge.style.display='none'; mandatory=false; close(); }
       if (manual && !r.hasUpdate) {
         tip(`已是最新版本 v${r.current}`);
         return;
       }
       if (r.hasUpdate) {
-        if (manual) { show(r); }
+        state=r;
+        if (manual && !r.mandatory) show(r);
         badge.style.display = '';
         badge.querySelector('span').textContent = r.mandatory
           ? `必须更新 v${r.latest}` : `有新版本 v${r.latest}`;
@@ -226,7 +229,8 @@
       } else {
         badge.style.display = 'none';
       }
-    } catch (e) { /* 检查失败就安静 */ }
+    } catch (e) { if (manual) tip('未连接到更新服务',true); }
+    finally { poll.pending=false; }
   }
 
   mount();
@@ -235,5 +239,4 @@
   if (new URLSearchParams(location.search).get('check')) setTimeout(() => poll(true), 900);
   setTimeout(() => poll(false), 4000);
   setInterval(() => poll(false), 6 * 3600 * 1000);
-  new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
 })();

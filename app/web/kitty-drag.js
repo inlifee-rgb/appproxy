@@ -66,6 +66,9 @@
   /** 进窝：本体隐藏，窝里换成"爪印"（因为猫出去了） */
   function goHome(silent) {
     clearTimeout(KIT.timer);
+    el.getAnimations().forEach(a=>a.cancel());
+    el.classList.remove('air');
+    KIT.home=true;
     KIT.busy = false;
     state = 'home';
     el.classList.remove('dragging', 'pinned');
@@ -84,18 +87,10 @@
     pulse();
     el.style.pointerEvents = '';
     KIT.on = true;
-    if (KIT.home || KIT.el.style.opacity === '0') {
-      const h = kitHomeSpot();
-      if (h) { KIT.fx = h.fx; KIT.fy = h.fy; KIT.size = HOME_SIZE; }
-      KIT.el.style.opacity = '1';
-      // 从小尺寸弹出来
-      KIT.el.style.transform = `scale(${(HOME_SIZE * 0.35 / KBASE).toFixed(3)})`;
-      requestAnimationFrame(() => {
-        KIT.el.style.transform = `scale(${(HOME_SIZE / KBASE).toFixed(3)})`;
-      });
-    }
+    KIT.el.style.opacity = '1';
     KIT.home = false;
     KIT.el.classList.remove('off');
+    kitPlace(Math.round(innerWidth*.35),Math.round(innerHeight*.73),84);
     // 注意：这里不能调 kitBoot() —— 它第一步就是 kitSetHome(true)，
     // 会把刚放出来的猫又藏回窝里（踩过）。
     kitAuto();
@@ -185,7 +180,7 @@
       if (state === 'pinned') {
         state = 'roam';
         el.classList.remove('pinned');
-        kitBoot(); kitAuto();
+        comeOut();
         save();
       }
     }
@@ -198,6 +193,7 @@
 
   // 点窝：猫在家就放出来，在外面就收回去
   nest.addEventListener('click', () => {
+    if (!KIT.on) return;
     if (state === 'home') comeOut();
     else { goHome(); KIT.busy = false; }
   });
@@ -205,10 +201,28 @@
   nest.title = '点它让猫出来 / 回去';
 
   // ---------- 初始化：恢复上次状态 ----------
+  const option = document.getElementById('kitSw');
+  function enable(on) {
+    KIT.on=on;
+    el.classList.toggle('off',!on);
+    toggle(option,on);
+    remember('kitty.enabled',String(on));
+    if (!on) goHome(true);
+  }
+  enable(pref('kitty.enabled','true')!=='false');
+  option.onclick=()=>{ enable(!KIT.on); if (KIT.on) comeOut(); };
+  window.addEventListener('resize',()=>{
+    if (state==='pinned') {
+      const rec=load();
+      if (rec) kitPlace(rec.x*innerWidth,rec.y*innerHeight,KIT.size);
+    } else if (!dragging) goHome(true);
+  });
   setTimeout(() => {
+    if(!KIT.on) return;
     const rec = load();
     if (rec && rec.state === 'pinned' && typeof rec.x === 'number') {
       state = 'pinned';
+      clearTimeout(KIT.timer);
       nest.classList.add('empty');         // 猫在外面 ⇒ 爪印
       el.style.opacity = '1';
       el.style.pointerEvents = '';
@@ -245,24 +259,6 @@
       if (state === 'home') { state = 'roam'; el.style.pointerEvents = ''; }
     }
   }, 300);
-
-  // ?kit=out / ?kit=home 可直接控制，方便截图与调试
-  const q = new URLSearchParams(location.search).get('kit');
-  if (q === 'out') setTimeout(() => {
-    comeOut();
-    setTimeout(() => {          // 钉住不跳，便于确认"猫在外 + logo 是爪印"这一组状态
-      clearTimeout(KIT.timer); KIT.busy = true;
-      kitPlace(Math.round(innerWidth * 0.5), Math.round(innerHeight * 0.6), 120);
-    }, 500);
-  }, 250);
-  else if (q === 'home') setTimeout(() => goHome(true), 250);
-  else if (q === 'pin') setTimeout(() => {
-    state = 'pinned'; nest.classList.add('empty');
-    el.style.opacity = '1'; el.style.pointerEvents = '';
-    KIT.on = true; KIT.home = false; KIT.busy = true;
-    kitPlace(Math.round(innerWidth * 0.42), Math.round(innerHeight * 0.62), 120);
-    el.classList.add('pinned'); kitMode('idle');
-  }, 250);
 
   window.KIT_STATE = () => state;
 })();

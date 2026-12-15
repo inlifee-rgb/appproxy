@@ -11,9 +11,12 @@ import sys
 from app import shell
 
 if __name__ == "__main__":
+    if "--shutdown" in sys.argv:
+        from app import runtime
+        sys.exit(runtime.shutdown())
     if "--daemon" in sys.argv or "--tray" in sys.argv:
         from app import guard
-        guard.main()
+        sys.exit(guard.main())
     elif "--browser" in sys.argv:
         # 用系统默认浏览器打开，绕开 WebView2 —— 用于判断是"服务问题"还是"渲染问题"
         from app import shell

@@ -19,44 +19,54 @@
   pop.className = 'addpop';
   pop.innerHTML = `
     <div class="ap-hd">
-      <input class="ap-q" placeholder="搜索程序名或 exe…">
+      <input aria-label="搜索可添加程序" class="ap-q" placeholder="搜索程序名或 exe…">
       <span class="ap-esc">Esc</span>
     </div>
+    <div class="ap-default"></div>
     <div class="ap-list"></div>
     <div class="ap-ft">
-      <span class="ap-note">列表里没有？直接输入 exe 完整路径：</span>
-      <input class="ap-path" placeholder="C:\\Program Files\\App\\app.exe">
+      <span class="ap-note">列表里没有？输入 exe 完整路径后按回车添加</span>
+      <div class="ap-line"><input aria-label="手动输入 exe 路径，按回车添加" class="ap-path" placeholder="C:\\Program Files\\App\\app.exe">
+      <button class="ap-go ap-manual">添加并挂载</button></div>
+      <div class="ap-error" role="alert"></div>
     </div>`;
 
   const style = document.createElement('style');
   style.textContent = `
-  .addbtn{height:30px;display:flex;align-items:center;gap:6px;padding:0 11px;
+  .addbtn{justify-self:end;justify-content:center;height:32px;display:flex;align-items:center;gap:6px;padding:0 11px;
     border:1px solid var(--line);border-radius:3px;background:var(--panel);
     color:var(--txt-2);font-size:12px;cursor:pointer;white-space:nowrap;flex:none}
   .addbtn:hover{border-color:var(--sig-line);color:var(--sig)}
-  .addpop{position:fixed;z-index:60;width:440px;max-height:520px;display:none;
+  .addpop{position:fixed;z-index:60;width:min(510px,94vw);max-height:min(520px,78vh);display:none;
     border:1px solid var(--line-2);border-radius:4px;background:var(--panel);
-    box-shadow:0 18px 48px -14px rgba(0,0,0,.75);overflow:hidden;flex-direction:column}
+    box-shadow:var(--shadow);overflow:hidden;flex-direction:column}
   .addpop.on{display:flex}
   .ap-hd{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
   .ap-q{flex:1;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:3px;
     background:var(--panel-2);color:var(--txt);font-size:12.5px;outline:none}
   .ap-q:focus{border-color:var(--sig-line)}
   .ap-esc{font-size:10px;color:var(--txt-3);border:1px solid var(--line-2);border-radius:2px;padding:1px 4px}
-  .ap-list{overflow:auto;max-height:380px}
+  .ap-default{padding:7px 12px;font-size:12px;color:var(--txt-2);overflow-wrap:anywhere}
+  .ap-list{overflow:auto;max-height:340px}
   .ap-grp{padding:9px 12px 5px;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
     color:var(--txt-3);font-weight:600;background:var(--panel-2);position:sticky;top:0;z-index:1}
-  .ap-it{display:grid;grid-template-columns:1fr auto 62px;gap:10px;align-items:center;
+  .ap-line{display:flex;align-items:center;gap:6px;padding-right:10px}
+  .ap-ft .ap-line{padding:0}
+  .ap-go{flex:none;height:30px;padding:0 8px;font-size:11px;color:var(--panel);border:1px solid var(--sig);border-radius:4px;background:var(--sig);cursor:pointer}
+  .ap-go:hover,.ap-go:focus-visible{border-color:var(--sig-2);background:var(--sig-2)}
+  .ap-it{flex:1;min-width:0;display:grid;grid-template-columns:24px minmax(0,1fr) auto auto;gap:9px;align-items:center;
     height:44px;padding:0 12px;cursor:pointer;border-bottom:1px solid var(--line)}
+  .ap-error{color:var(--bad);margin-top:4px;overflow-wrap:anywhere}
+  .ap-it{border:0;background:var(--panel);text-align:left;width:100%}
   .ap-it:last-child{border-bottom:0}
   .ap-it:hover{background:var(--panel-2)}
+  .ap-it .app-icon{--size:24px}
   .ap-it .n{font-size:12.5px;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ap-it .e{font-size:10.5px;color:var(--txt-3);margin-top:1px;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ap-it .p{font-size:10.5px;color:var(--txt-3)}
   .ap-it .act{font-size:11px;color:var(--sig);text-align:right}
-  .ap-it.done{opacity:.42;cursor:default}
-  .ap-it.done .act{color:var(--txt-3)}
+  @media(max-width:460px){.ap-it .p{display:none}.ap-it{grid-template-columns:24px minmax(0,1fr) auto}}
   .ap-it.hij .act{color:var(--txt-3)}
   .ap-ft{padding:9px 12px;border-top:1px solid var(--line);background:var(--panel-2)}
   .ap-note{display:block;font-size:10.5px;color:var(--txt-3);margin-bottom:6px}
@@ -68,7 +78,7 @@
   document.head.appendChild(style);
 
   function mount() {
-    const head = document.querySelector('.head');
+    const head = document.querySelector('#p-apps .head');
     if (head && !document.querySelector('.addbtn')) {
       const sp = head.querySelector('.sp');
       if (sp) sp.insertAdjacentElement('afterend', btn);
@@ -81,30 +91,37 @@
   let q = '';
 
   async function load() {
-    data = await (await fetch('/api/candidates')).json();
-    render();
+    data = {running:[], installed:[]};
+    pop.querySelector('.ap-list').textContent='正在查找应用…';
+    try { data=await api('candidates'); render(); }
+    catch (e) { pop.querySelector('.ap-list').textContent=e.message; }
   }
 
-  function row(x, kind) {
-    const hij = x.engine === '需劫持' || x.engine === '劫持引擎';
-    return `<div class="ap-it${hij ? ' hij' : ''}" data-add="${encodeURIComponent(x.path)}"
+  function row(x) {
+    const hij = x.engine_key === 'hijack';
+    const quick = !hij && master && OUTLETS.some(o=>o.ok);
+    return `<div class="ap-line"><button class="ap-it${hij ? ' hij' : ''}" data-add="${encodeURIComponent(x.path)}"
       data-name="${encodeURIComponent(x.name)}">
-      <div>
-        <div class="n">${x.name}</div>
-        <div class="e mono">${x.exe}${x.procs ? ' · ' + x.procs + ' 进程' : ''}</div>
+      ${appIcon(x,true)}<div>
+        <div class="n">${escapeText(x.name)}</div>
+        <div class="e mono">${escapeText(x.exe)}${x.procs ? ' · ' + x.procs + ' 进程' : ''}</div>
       </div>
-      <div class="p">${x.engine}</div>
-      <div class="act">${hij ? '需劫持' : '添加'}</div>
+      <div class="p">${escapeText(x.engine)}</div>
+      <div class="act">${hij ? '仅检测' : quick ? '仅添加' : '添加'}</div>
+    </button>
+    ${quick ? '<button class="ap-go" aria-label="添加并挂载 '+escapeText(x.name)+'">添加并挂载</button>' : ''}
     </div>`;
   }
 
   function render() {
     const kw = q.trim().toLowerCase();
     const f = (arr) => arr.filter(x => !kw || x.name.toLowerCase().includes(kw) || x.exe.toLowerCase().includes(kw));
-    const run = f(data.running), ins = f(data.installed);
+    const run = f(data.running);
+    const paths=new Set(run.map(x=>x.path.toLowerCase()));
+    const ins = f(data.installed).filter(x=>!paths.has(x.path.toLowerCase()));
     let html = '';
-    if (run.length) html += `<div class="ap-grp">正在运行 · ${run.length}</div>` + run.map(x => row(x, 'run')).join('');
-    if (ins.length) html += `<div class="ap-grp">已安装 · ${ins.length}</div>` + ins.map(x => row(x, 'ins')).join('');
+    if (run.length) html += `<div class="ap-grp">正在运行 · ${run.length}</div>` + run.map(x => row(x)).join('');
+    if (ins.length) html += `<div class="ap-grp">已安装 · ${ins.length}</div>` + ins.map(x => row(x)).join('');
     if (!html) html = '<div class="ap-empty">没有匹配的程序。试试底部的完整路径。</div>';
     pop.querySelector('.ap-list').innerHTML = html;
   }
@@ -112,13 +129,21 @@
   function open() {
     const r = btn.getBoundingClientRect();
     pop.classList.add('on');
-    pop.style.left = Math.min(r.left, innerWidth - 452) + 'px';
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 10)) + 'px';
+    pop.style.maxHeight = 'min(520px,calc(100vh - '+Math.max(60,r.bottom+20)+'px))';
+    pop.querySelector('.ap-error').textContent='';
+    pop.querySelector('.ap-path').value='';
+    const outlet=OUTLETS.find(o=>o.ok);
+    pop.querySelector('.ap-manual').hidden=!(master && outlet);
+    pop.querySelector('.ap-default').textContent=!master ? '自动分流已暂停，添加后不会启动。' :
+      outlet ? '默认出口 · '+outlet.label+' ('+outlet.port+')　运行中的应用会先确认重启。' :
+      '暂无可用出口。可先添加应用，再到出口池检查代理。';
     pop.style.top = (r.bottom + 6) + 'px';
     pop.querySelector('.ap-q').value = ''; q = '';
     load();
-    setTimeout(() => pop.querySelector('.ap-q').focus(), 30);
+    pop.querySelector('.ap-q').focus();
   }
-  function close() { pop.classList.remove('on'); }
+  function close() { if (pop.classList.contains('on')) { pop.classList.remove('on'); btn.focus({preventScroll:true}); } }
 
   btn.addEventListener('click', e => { e.stopPropagation(); pop.classList.contains('on') ? close() : open(); });
   document.addEventListener('click', e => { if (!pop.contains(e.target) && e.target !== btn) close(); });
@@ -128,35 +153,40 @@
     if (e.target.classList.contains('ap-q')) { q = e.target.value; render(); }
   });
 
-  pop.addEventListener('click', async e => {
-    const it = e.target.closest('[data-add]');
-    if (!it || it.classList.contains('done')) return;
-    const path = decodeURIComponent(it.dataset.add);
-    const name = decodeURIComponent(it.dataset.name || '');
-    it.classList.add('done');
-    it.querySelector('.act').textContent = '已添加';
-    const res = await fetch('/api/apps/add', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, name }),
-    }).then(r => r.json());
-    if (!res.ok) { it.querySelector('.act').textContent = res.message || '失败'; return; }
-    if (window.kitMode) kitMode('wag', 1500);
-    setTimeout(() => { close(); if (window.pullNow) window.pullNow(); else location.reload(); }, 380);
+  async function add(path,name,launch=false) {
+    if (pop.inert) return;
+    pop.inert=true;
+    try {
+      const result = await api('apps/add',{path,name});
+      close();
+      document.querySelector('#q').value='';
+      document.querySelector('#q').dispatchEvent(new Event('input'));
+      document.querySelector('#seg button').click();
+      sel=result.id;
+      await pull();
+      const app=APPS.find(a=>a.id===result.id);
+      if (!app || current()!==app) return notice('已添加，请刷新查看应用');
+      if (!app.enabled) return notice(app.monitorOnly?'已添加，仅检测连接':'已添加，请先选择出口');
+      if (!master) return notice('已添加，自动分流已暂停');
+      if (!oById(app.outlet)?.ok) return notice('已保存出口，当前不可用，未启动',true);
+      if (stateOf(app)==='live') return notice('已添加，已检测到代理连接');
+      if (launch && !document.querySelector('#btnLaunch').disabled) {
+        await actOnApp(app,document.querySelector('#btnLaunch'));
+      } else notice('已添加 · '+oById(app.outlet).label);
+    } catch(e) {
+      if (pop.classList.contains('on')) pop.querySelector('.ap-error').textContent=e.message;
+      else notice(e.message,true);
+    } finally { pop.inert=false; }
+  }
+  pop.addEventListener('click', e => {
+    if (e.target.closest('.ap-manual')) return add(pop.querySelector('.ap-path').value.trim(),undefined,true);
+    const quick=e.target.closest('.ap-go');
+    const it=quick ? quick.parentElement.querySelector('[data-add]') : e.target.closest('[data-add]');
+    if (it) add(decodeURIComponent(it.dataset.add),decodeURIComponent(it.dataset.name),!!quick);
   });
-
-  pop.querySelector('.ap-path').addEventListener('keydown', async e => {
-    if (e.key !== 'Enter') return;
-    const path = e.target.value.trim();
-    if (!path) return;
-    const res = await fetch('/api/apps/add', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path }),
-    }).then(r => r.json());
-    if (res.ok) { close(); if (window.pullNow) window.pullNow(); else location.reload(); }
-    else { e.target.value = ''; e.target.placeholder = res.message || '路径无效'; }
+  pop.querySelector('.ap-path').addEventListener('keydown',e=>{
+    if (e.key==='Enter' && !e.isComposing) add(e.target.value.trim());
   });
-
+  window.addEventListener('resize',close);
   mount();
-  // 页签切换后 header 会重建，兜一次
-  new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
 })();

@@ -24,3 +24,10 @@ _r*.png
 
 # 发布校验文件（本地生成）
 *.sha256
+
+# 本机备份、交接记录与验收截图
+/AppProxy.exe.bak*
+/config.json.bak*
+/HANDOFF.md
+/QA.md
+/qa/

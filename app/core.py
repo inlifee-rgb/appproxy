@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import socket
 import subprocess
@@ -29,6 +30,7 @@ except ImportError:                       # 非 Windows 平台占位
 INJECT_FLAGS = {
     # exe 名（小写）→ 注入类型
     "antigravity.exe": "chromium",
+    "gemini.exe": "gemini",
     "chrome.exe": "chromium",
     "msedge.exe": "chromium",
     "cursor.exe": "chromium",
@@ -45,39 +47,68 @@ INJECT_FLAGS = {
 
 ENGINE_LABEL = {
     "chromium": "--proxy-server",
+    "gemini": "官方网页版",
     "env": "环境变量",
     "jvm": "JVM 参数",
-    "hijack": "劫持引擎",
+    "auto": "通用代理",
+    "hijack": "仅检测连接",
 }
 
 
 def inject_kind(exe_name: str) -> str:
-    n = exe_name.lower()
-    if n in INJECT_FLAGS:
-        return INJECT_FLAGS[n]
-    # Electron 系常见命名：*Helper.exe 不单独处理，主进程已是 chromium
-    return "hijack"  # 未知 = 需要驱动劫持，MVP 不覆盖
+    path = Path(exe_name)
+    name = path.name.lower()
+    # 例外优先。Gemini 虽有 Electron 资源，但会拒绝网络覆盖参数。
+    if name in INJECT_FLAGS:
+        return INJECT_FLAGS[name]
+    if (path.is_absolute() and not path.drive.startswith("\\\\")
+            and path.suffix.lower() == ".exe"
+            and not name.endswith(("helper.exe", "launcher.exe", "updater.exe", "crashpadhandler.exe"))
+            and ((path.parent / "resources" / "app.asar").is_file()
+                 or (path.parent / "resources" / "app" / "package.json").is_file())
+            and (path.parent / "resources.pak").is_file()
+            and (path.parent / "icudtl.dat").is_file()):
+        return "chromium"
+    if name == "claude.exe":
+        return "env"
+    if (path.suffix.lower() != ".exe" or path.drive.startswith("\\\\")
+            or name in _SKIP_NAMES or name in WEB_HELPERS
+            or name.endswith(("helper.exe", "updater.exe", "crashpadhandler.exe", "uninstall.exe"))
+            or path.is_relative_to(os.environ.get("WINDIR", r"C:\Windows"))):
+        return "hijack"
+    return "auto"
+
+
+def can_auto_restart(path: str) -> bool:
+    # 自动重启仅限明确支持的程序，通用启动不能结束新发现的工作进程。
+    name = Path(path).name.lower()
+    if name in ("chatgpt.exe", "codex.exe"):
+        return False
+    return (name == "claude.exe" or name in INJECT_FLAGS) and inject_kind(path) == "chromium"
 
 
 def build_command(exe_path: str, port: int | None,
                   host: str = "127.0.0.1", ptype: str = "http") -> list[str]:
     """返回实际要执行的命令行。界面写的必须和这里完全一致。"""
-    kind = inject_kind(Path(exe_path).name)
+    kind = inject_kind(exe_path)
     scheme = "socks5" if ptype == "socks5" else "http"
     if port is None or kind == "hijack":
         return [exe_path]
     if kind == "chromium":
         return [exe_path, f"--proxy-server={scheme}://{host}:{port}"]
     if kind == "jvm":
+        if scheme == "socks5":
+            return [exe_path, f"-DsocksProxyHost={host}", f"-DsocksProxyPort={port}"]
         return [
             exe_path,
-            f"-Dhttp.proxyHost=127.0.0.1", f"-Dhttp.proxyPort={port}",
-            f"-Dhttps.proxyHost=127.0.0.1", f"-Dhttps.proxyPort={port}",
+            f"-Dhttp.proxyHost={host}", f"-Dhttp.proxyPort={port}",
+            f"-Dhttps.proxyHost={host}", f"-Dhttps.proxyPort={port}",
         ]
     return [exe_path]
 
 
-def build_env(port: int | None, host: str = "127.0.0.1", ptype: str = "http") -> dict[str, str]:
+def build_env(port: int | None, host: str = "127.0.0.1", ptype: str = "http",
+              *, embedded: bool = False) -> dict[str, str]:
     env = dict(os.environ)
     if port is None:
         for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
@@ -88,6 +119,11 @@ def build_env(port: int | None, host: str = "127.0.0.1", ptype: str = "http") ->
     for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
               "http_proxy", "https_proxy", "all_proxy"):
         env[k] = url
+    if embedded:
+        # 只传给目标应用的进程树，不给未知 exe 拼接可能不支持的命令行参数。
+        for key in ("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "QTWEBENGINE_CHROMIUM_FLAGS"):
+            flags = env.get(key, "")
+            env[key] = (flags + " --proxy-server=" + url).strip()
     return env
 
 
@@ -100,24 +136,62 @@ class ProcInfo:
     path: str
     cmdline: str
     create_time: float
+    args: tuple[str, ...] = ()
+    ppid: int = 0
+
+
+WEB_HELPERS = {"msedgewebview2.exe", "qtwebengineprocess.exe", "cefsharp.browsersubprocess.exe"}
+
+
+def web_children(roots: list[ProcInfo], snapshot: dict[str, list[ProcInfo]]) -> list[ProcInfo]:
+    """仅用于统计。只沿已知内嵌浏览器的父子链，排除无关窗口和复用的 PID。"""
+    if not roots:
+        return []
+    children = {}
+    for name in WEB_HELPERS:
+        for p in snapshot.get(name, []):
+            children.setdefault(p.ppid, []).append(p)
+    seen = {p.pid for p in roots}
+    queue = roots.copy()
+    result = []
+    while queue:
+        parent = queue.pop()
+        for p in children.get(parent.pid, []):
+            if p.pid not in seen and 0 < parent.create_time <= p.create_time:
+                seen.add(p.pid)
+                queue.append(p)
+                result.append(p)
+    return result
+
+
+def _parent_map():
+    # Windows 下逐个 p.ppid() 每次都会重新枚举整张进程表。
+    query = getattr(psutil, "_ppid_map", None)
+    return query() if os.name == "nt" and query else None
 
 
 def find_processes(exe_name: str) -> list[ProcInfo]:
     """按 exe 名找进程，返回带路径与启动命令的清单。"""
     want = exe_name.lower()
+    parents = _parent_map()
     out: list[ProcInfo] = []
-    for p in psutil.process_iter(["pid", "name", "exe", "cmdline", "create_time"]):
+    for p in psutil.process_iter(["pid", "name"]):
         try:
             info = p.info
             name = (info.get("name") or "").lower()
             if name != want:
                 continue
+            with p.oneshot():
+                attrs = ["pid", "name", "exe", "cmdline", "create_time"]
+                info = p.as_dict(attrs=attrs)
+                info["ppid"] = parents.get(p.pid) if parents is not None else p.ppid()
             out.append(ProcInfo(
-                pid=info["pid"],
+                pid=info["pid"], ppid=info.get("ppid") or 0,
                 exe=info.get("name") or exe_name,
                 path=info.get("exe") or "",
                 cmdline=" ".join(info.get("cmdline") or []),
                 create_time=info.get("create_time") or 0.0,
+                args=tuple((info.get("cmdline") or [])[1:]),
             ))
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
@@ -137,7 +211,8 @@ class OutletProbe:
     checked_at: float = 0.0
 
 
-def probe_port(port: int, timeout: float = 4.0, tcp_timeout: float = 1.2) -> OutletProbe:
+def probe_port(port: int, timeout: float = 4.0, tcp_timeout: float = 1.2,
+               host: str = "127.0.0.1", scheme: str = "http") -> OutletProbe:
     """两级探测：先 TCP 是否监听，再经它访问外网并取出口 IP。
 
     「端口通」不等于「应用已生效」——这里只证明通道可用。
@@ -145,7 +220,7 @@ def probe_port(port: int, timeout: float = 4.0, tcp_timeout: float = 1.2) -> Out
     r = OutletProbe(port=port, checked_at=time.time())
     # 1) TCP
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=tcp_timeout):
+        with socket.create_connection((host, port), timeout=tcp_timeout):
             r.tcp = True
     except OSError as e:
         r.error = f"端口未监听：{e.__class__.__name__}"
@@ -153,7 +228,7 @@ def probe_port(port: int, timeout: float = 4.0, tcp_timeout: float = 1.2) -> Out
     # 2) HTTP over proxy
     try:
         import requests
-        proxy = f"http://127.0.0.1:{port}"
+        proxy = f"{scheme}://{host}:{port}"
         t0 = time.perf_counter()
         resp = requests.get(
             "https://api.ipify.org?format=json",
@@ -201,27 +276,8 @@ def connections_for_pids(pids: Iterable[int], port: int | None) -> ConnEvidence:
     这是「到底有没有生效」的唯一硬证据：
     Chromium 系挂了 --proxy-server 之后，出站连接的目标应是本地端口。
     """
-    pid_set = set(pids)
-    ev = ConnEvidence(pid=next(iter(pid_set), 0))
-    try:
-        conns = psutil.net_connections(kind="tcp")
-    except psutil.AccessDenied:
-        return ev
-    for c in conns:
-        if c.pid not in pid_set:
-            continue
-        if c.status != psutil.CONN_ESTABLISHED:
-            continue
-        ev.total += 1
-        rport = c.raddr.port if c.raddr else 0
-        ev.remote_ports[rport] = ev.remote_ports.get(rport, 0) + 1
-        if port is not None and rport == port:
-            ev.to_port += 1
-        elif c.raddr and not (c.raddr.ip.startswith("127.") or c.raddr.ip == "::1"):
-            ev.direct += 1
-        if c.raddr and len(ev.sample) < 6:
-            ev.sample.append(f"{c.laddr.ip}:{c.laddr.port} → {c.raddr.ip}:{rport}")
-    return ev
+    from app import win_tcp
+    return evidence_from(win_tcp.rows(), pids, port)
 
 
 # ---------------------------------------------------------------- 启动/重启
@@ -234,46 +290,109 @@ class LaunchResult:
     message: str = ""
 
 
-def launch_with_outlet(exe_path: str, port: int | None, kill_existing: bool = True,
-                       host: str = "127.0.0.1", ptype: str = "http") -> LaunchResult:
-    """带注入参数启动。Chromium 系必须先退干净，否则新参数会被已有实例吞掉。"""
-    if not Path(exe_path).exists():
-        return LaunchResult(False, message=f"exe 不存在：{exe_path}")
-    name = Path(exe_path).name
-    before = {p.pid for p in find_processes(name)}
+def matching(app: dict, processes=None) -> list[ProcInfo]:
+    path = app.get("path")
+    if processes is None:
+        processes = find_processes(app["exe"])
+    result = [p for p in processes if path and p.path and Path(p.path) == Path(path)]
+    if Path(path or "").name.lower() in ("msedge.exe", "chrome.exe"):
+        from app import gemini
+        return gemini.partition(result)[1]
+    return result
 
-    if kill_existing and before:
-        for p in find_processes(name):
-            try:
-                psutil.Process(p.pid).terminate()
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                pass
-        deadline = time.time() + 8
-        while time.time() < deadline:
-            if not find_processes(name):
-                break
-            time.sleep(0.25)
 
+def main_processes(processes: list[ProcInfo]) -> list[ProcInfo]:
+    """Chromium 的 GPU、网络服务和渲染进程会随时增减，不能把它们当作新主实例。"""
+    return [p for p in processes if not any(
+        arg.startswith("--type=") for arg in (p.args or p.cmdline.split()))]
+
+
+def terminate_selected(processes: list[ProcInfo]) -> list[int]:
+    killed = []
+    for p in processes:
+        try:
+            target = psutil.Process(p.pid)
+            if (p.pid != os.getpid() and target.create_time() == p.create_time
+                    and p.path and Path(target.exe()) == Path(p.path)):
+                target.terminate()
+                killed.append(p.pid)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    return killed
+
+
+def _launch_record(path: str) -> Path:
+    from app import paths
+    key = hashlib.sha256(os.path.normcase(path).encode()).hexdigest()[:24]
+    return paths.data_dir() / ("launch-" + key + ".json")
+
+
+def launched_for(path: str, procs: list[ProcInfo], url: str) -> bool:
+    # 托盘和面板共享启动记录，只用于建议是否重启，不能作为代理生效的证据。
+    try:
+        record = json.loads(_launch_record(path).read_text(encoding="utf-8"))
+        return any(record == [p.pid, p.create_time, url] for p in procs)
+    except (OSError, ValueError):
+        return False
+
+
+def launch_with_outlet(exe_path: str, port: int | None, kill_existing: bool = False,
+                       host: str = "127.0.0.1", ptype: str = "http",
+                       expected: list[ProcInfo] | None = None,
+                       args: tuple[str, ...] = ()) -> LaunchResult:
+    """仅重启调用方已核实的进程。检查后新出现的同名程序不在范围内。"""
+    path = Path(exe_path)
+    if not path.is_file() or path.suffix.lower() != ".exe":
+        return LaunchResult(False, message="请确认程序路径仍有效")
+    kind = inject_kind(exe_path)
+    if port and kind == "gemini":
+        return LaunchResult(False, message="Gemini 客户端拒绝代理参数，请使用独立网页版")
+    if port and kind == "hijack":
+        return LaunchResult(False, message="暂不支持此应用的代理参数，请选择直连")
+    app = {"path": exe_path, "exe": path.name}
+    chromium = kind == "chromium"
+
+    def instances():
+        procs = matching(app)
+        return main_processes(procs) if chromium else procs
+
+    before = instances()
+    if before:
+        confirmed = {(p.pid, p.create_time) for p in expected or []}
+        if not kill_existing:
+            return LaunchResult(False, message="应用已运行，请先退出，或在 AppProxy 中确认重启")
+        if any((p.pid, p.create_time) not in confirmed for p in before):
+            return LaunchResult(False, message="运行状态已变化，请刷新后确认重启")
+        terminate_selected(before)
+        deadline = time.monotonic() + 5
+        while instances():
+            if time.monotonic() >= deadline:
+                return LaunchResult(False, message="原进程未退出，已取消启动")
+            time.sleep(0.15)
     cmd = build_command(exe_path, port, host, ptype)
     try:
-        subprocess.Popen(cmd, env=build_env(port, host, ptype), cwd=str(Path(exe_path).parent),
-                         creationflags=0x08000000)
+        env = build_env(port, host, ptype, embedded=kind == "auto")
+        child = subprocess.Popen([*cmd, *args], env=env,
+                                 cwd=str(path.parent), creationflags=0x08000000)
     except OSError as e:
-        return LaunchResult(False, command=" ".join(cmd), message=f"启动失败：{e}")
+        return LaunchResult(False, message=f"启动失败：{e}")
+    try:
+        child.wait(timeout=0.35)
+        pids = [p.pid for p in instances()]
+    except subprocess.TimeoutExpired:
+        import threading
+        threading.Thread(target=child.wait, daemon=True).start()
+        pids = [child.pid]
+    if port and kind in ("auto", "env", "jvm") and child.pid in pids:
+        try:
+            stamp = psutil.Process(child.pid).create_time()
+            _launch_record(exe_path).write_text(json.dumps([child.pid, stamp, env["HTTP_PROXY"]]),
+                                                encoding="utf-8")
+        except (psutil.Error, OSError):
+            pass
+    return LaunchResult(bool(pids), pids=pids, command=subprocess.list2cmdline(cmd),
+                        message="已启动，请核对连接" if pids else "程序启动后已退出")
 
-    # 等待主进程出现
-    pids: list[int] = []
-    deadline = time.time() + 10
-    while time.time() < deadline:
-        pids = [p.pid for p in find_processes(name)]
-        if pids:
-            break
-        time.sleep(0.3)
-    return LaunchResult(bool(pids), pids=pids, command=" ".join(cmd),
-                        message="已拉起" if pids else "进程未出现")
-
-
-# ---------------------------------------------------------------- 自检
 
 def self_check(port: int, exe_name: str) -> dict[str, Any]:
     procs = find_processes(exe_name)
@@ -283,7 +402,7 @@ def self_check(port: int, exe_name: str) -> dict[str, Any]:
         "exe": exe_name,
         "processes": [asdict(p) for p in procs],
         "proc_count": len(procs),
-        "inject": inject_kind(exe_name),
+        "inject": inject_kind(procs[0].path if procs else exe_name),
         "command": " ".join(build_command(procs[0].path if procs else exe_name, port)),
         "outlet": asdict(pr),
         "evidence": asdict(ev),
@@ -378,7 +497,7 @@ def discover_apps() -> list[dict]:
 
 # 明显不该出现在"可挂代理"列表里的系统进程
 _SKIP_NAMES = {
-    "system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe",
+    "appproxy.exe", "qtwebengineprocess.exe", "system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe",
     "services.exe", "lsass.exe", "svchost.exe", "fontdrvhost.exe", "dwm.exe",
     "explorer.exe", "taskhostw.exe", "conhost.exe", "runtimebroker.exe",
     "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe",
@@ -397,20 +516,25 @@ _SKIP_HINTS = (
     "vcredist", "dotnet", "installer", "maintenancetool", "notification",
 )
 
-# 可自动化程度排序：能直接挂的排前面，需要驱动劫持的排后面
-_ENGINE_ORDER = {"chromium": 0, "env": 1, "jvm": 2, "hijack": 3}
+# 优先列出有明确启动方式的程序
+_ENGINE_ORDER = {"chromium": 0, "env": 1, "jvm": 2, "auto": 3, "hijack": 4}
 
 
 def _usable(name: str, path: str) -> bool:
-    stem = Path(path).stem.lower()
+    exe = Path(path)
+    if not exe.is_absolute() or exe.suffix.lower() != ".exe" or exe.name.lower() == "appproxy.exe":
+        return False
+    stem = exe.stem.lower()
     if any(h in stem for h in _SKIP_HINTS):
         return False
     return True
 
 
-def _display_name(path: str) -> str:
+def display_name(path: str) -> str:
     """从 exe 文件名推一个好看的名字。"""
     stem = Path(path).stem
+    if stem.lower() == "claude":
+        return "Claude Desktop" if inject_kind(path) == "chromium" else "Claude（命令行）"
     known = {
         "chrome": "Google Chrome", "msedge": "Microsoft Edge", "firefox": "Firefox",
         "code": "VS Code", "cursor": "Cursor", "antigravity": "Antigravity",
@@ -438,7 +562,7 @@ def running_candidates(exclude: set[str]) -> list[dict]:
                 continue
             if not _usable(name, exe):
                 continue
-            if exe.lower().startswith("c:////windows////"):
+            if Path(exe).is_relative_to(os.environ.get("WINDIR", r"C:\Windows")):
                 continue
             key = exe.lower()
             if key in exclude:
@@ -448,9 +572,9 @@ def running_candidates(exclude: set[str]) -> list[dict]:
                 continue
             seen[key] = {
                 "path": exe, "exe": info.get("name") or Path(exe).name,
-                "name": _display_name(exe), "procs": 1,
-                "engine": ENGINE_LABEL.get(inject_kind(info.get("name") or ""), "需劫持"),
-                "engine_key": inject_kind(info.get("name") or ""),
+                "name": display_name(exe), "procs": 1,
+                "engine": ENGINE_LABEL.get(inject_kind(exe), "需劫持"),
+                "engine_key": inject_kind(exe),
             }
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
@@ -492,16 +616,16 @@ def installed_candidates(exclude: set[str]) -> list[dict]:
                                 continue
                             if not _usable(dn or "", path):
                                 continue
-                            if path.lower().startswith("c:////windows////"):
+                            if Path(path).is_relative_to(os.environ.get("WINDIR", r"C:\Windows")):
                                 continue
                             key = path.lower()
                             if key in exclude or key in out:
                                 continue
                             out[key] = {
                                 "path": path, "exe": Path(path).name,
-                                "name": dn or _display_name(path), "procs": 0,
-                                "engine": ENGINE_LABEL.get(inject_kind(Path(path).name), "需劫持"),
-                                "engine_key": inject_kind(Path(path).name),
+                                "name": dn or display_name(path), "procs": 0,
+                                "engine": ENGINE_LABEL.get(inject_kind(path), "需劫持"),
+                                "engine_key": inject_kind(path),
                             }
                     except OSError:
                         continue
@@ -521,16 +645,20 @@ def snapshot(names: set[str] | None = None):
         其余仅读 name。配合 oneshot() 减少系统调用。
     """
     procs: dict[str, list[ProcInfo]] = {}
-    want = {n.lower() for n in names} if names else None
+    parents = _parent_map()
+    want = {n.lower() for n in names} if names is not None else None
     for p in psutil.process_iter(["pid", "name"]):
         try:
             name = (p.info.get("name") or "").lower()
             if not name or (want is not None and name not in want):
                 continue
             with p.oneshot():
+                path = "" if name in WEB_HELPERS else p.exe()
+                args = p.cmdline() if path and inject_kind(path) == "chromium" else []
+                parent = parents.get(p.pid, 0) if parents is not None else p.ppid()
                 procs.setdefault(name, []).append(ProcInfo(
-                    pid=p.info["pid"], exe=p.info.get("name") or "",
-                    path=p.exe(), cmdline=" ".join(p.cmdline()),
+                    pid=p.info["pid"], ppid=parent, exe=p.info.get("name") or "",
+                    path=path, cmdline=" ".join(args), args=tuple(args[1:]),
                     create_time=p.create_time(),
                 ))
         except (psutil.NoSuchProcess, psutil.AccessDenied):
@@ -540,9 +668,9 @@ def snapshot(names: set[str] | None = None):
     return procs, win_tcp.rows()
 
 
-def evidence_from(conns, pids: Iterable[int], port: int | None) -> ConnEvidence:
+def evidence_from(conns, pids: Iterable[int], port: int | None, host="127.0.0.1") -> ConnEvidence:
     """conns 可以是 win_tcp 的行（快）或 psutil 连接对象（回退）。"""
     from app import win_tcp
     pid_set = set(pids)
-    d = win_tcp.evidence(conns, pid_set, port)
+    d = win_tcp.evidence(conns, pid_set, port, host)
     return ConnEvidence(pid=next(iter(pid_set), 0), **d)

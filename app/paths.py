@@ -31,7 +31,7 @@ def config_path() -> Path:
     cfg = data_dir() / "config.json"
     src = resource_dir() / "config.default.json"
     if not src.exists():                       # 开发环境回退
-        src = resource_dir() / "config.json"
+        src = resource_dir() / "assets" / "config.default.json"
     if not cfg.exists() and src.exists():
         shutil.copyfile(src, cfg)
     return cfg
@@ -43,3 +43,63 @@ def web_dir() -> Path:
 
 def log_path() -> Path:
     return data_dir() / "guard.log"
+
+
+def _registered_packages(family: str) -> list[str]:
+    import ctypes as c
+    count, length = c.c_uint(), c.c_uint()
+    query = c.windll.kernel32.GetPackagesByPackageFamily
+    if query(family, c.byref(count), None, c.byref(length), None) != 122:
+        return []
+    names = (c.c_wchar_p * count.value)()
+    buf = c.create_unicode_buffer(length.value)
+    if query(family, c.byref(count), names, c.byref(length), buf):
+        return []
+    return list(names[:count.value])
+
+
+def current_packages(cfg: dict) -> dict:
+    """原路径失效时只匹配当前用户注册的同包、同平台、相对路径相同的程序。"""
+    for app in cfg.get("apps", []):
+        old = Path(app.get("path") or "")
+        if os.name != "nt" or "windowsapps" not in str(old).lower() or old.is_file():
+            continue
+        folder = next((p for p in old.parents if p.parent.name.lower() == "windowsapps"), None)
+        if not folder or not old.is_absolute() or ".." in old.parts:
+            continue
+        fields = folder.name.split("_")
+        if len(fields) != 5 or old.name.lower() != app["exe"].lower():
+            continue
+        try:
+            packages = _registered_packages(fields[0] + "_" + fields[4])
+            matches = [folder.parent / name / old.relative_to(folder) for name in packages
+                       if name.split("_")[0] == fields[0] and name.split("_")[2:] == fields[2:]]
+            valid = [p for p in matches if p.is_file()]
+            if len(valid) == 1:
+                app["path"] = str(valid[0])
+        except (AttributeError, OSError):
+            continue
+    return cfg
+
+
+def save_config(cfg: dict) -> None:
+    """守护和界面共享配置，不让另一个进程读到半个 JSON。"""
+    import json
+    import tempfile
+    import time
+
+    dest = config_path()
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=dest.parent,
+                                     delete=False) as tmp:
+        json.dump(cfg, tmp, ensure_ascii=False, indent=2)
+    try:
+        for attempt in range(6):
+            try:
+                os.replace(tmp.name, dest)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.03)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)

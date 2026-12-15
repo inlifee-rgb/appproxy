@@ -18,21 +18,13 @@
 """
 from __future__ import annotations
 
-import json
+import re
+import socket
 from typing import Any
 
 from app import paths, relay
 
 RELAY_BASE = 21201          # 中转端口从这开始分配
-
-
-def _cfg() -> dict:
-    return json.loads(paths.config_path().read_text(encoding="utf-8"))
-
-
-def _save(cfg: dict) -> None:
-    paths.config_path().write_text(
-        json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def normalize(cfg: dict) -> bool:
@@ -49,6 +41,9 @@ def normalize(cfg: dict) -> bool:
             o["pass"] = ""; changed = True
         if "kind" not in o:
             o["kind"] = "auto"; changed = True
+        if has_auth(o) and not o.get("relayPort"):
+            relay_port_for(cfg, o["id"])
+            changed = True
     return changed
 
 
@@ -67,29 +62,30 @@ def relay_port_for(cfg: dict, oid: str) -> int:
         return RELAY_BASE
     if o.get("relayPort"):
         return int(o["relayPort"])
-    used = {int(x.get("relayPort") or 0) for x in cfg.get("outlets", [])}
+    used = {int(x.get("relayPort") or 0) for x in cfg["outlets"]}
+    used.update(x["port"] for x in cfg["outlets"] if is_local(x))
     port = RELAY_BASE
     while port in used:
         port += 1
     o["relayPort"] = port
-    _save(cfg)
     return port
 
 
-def effective(cfg: dict, o: dict) -> dict[str, Any] | None:
-    """应用实际该连的地址；带认证的会顺手把中转拉起来。"""
+def endpoint(o: dict) -> dict:
     if has_auth(o):
-        port = relay_port_for(cfg, o["id"])
-        ok = relay.ensure(o["id"], port, o.get("host") or "127.0.0.1",
-                          int(o.get("port") or 0), o.get("type") or "http",
-                          o.get("user") or "", o.get("pass") or "")
-        if not ok:
+        # 本机中转的入口协议始终是 HTTP CONNECT，SOCKS5 仅用于上游。
+        return {"scheme": "http", "host": "127.0.0.1",
+                "port": o.get("relayPort"), "viaRelay": True}
+    host, port = probe_target(o)
+    return {"scheme": o.get("type") or "http", "host": host, "port": port, "viaRelay": False}
+
+
+def effective(cfg: dict, o: dict) -> dict[str, Any] | None:
+    eff = endpoint(o)
+    if eff["viaRelay"]:
+        if not eff["port"] or not relay.ready(o):
             return None
-        return {"scheme": o.get("type") or "http", "host": "127.0.0.1",
-                "port": port, "viaRelay": True}
-    return {"scheme": o.get("type") or "http",
-            "host": o.get("host") or "127.0.0.1",
-            "port": int(o.get("port") or 0), "viaRelay": False}
+    return eff
 
 
 def probe_target(o: dict) -> tuple[str, int]:
@@ -105,41 +101,54 @@ def describe(o: dict) -> str:
     return f"{t}://{host}:{port}{auth}"
 
 
-def add(cfg: dict, body: dict) -> dict:
-    label = (body.get("label") or "").strip() or "新出口"
-    host = (body.get("host") or "").strip()
-    port = int(body.get("port") or 0)
-    if not host:
-        return {"ok": False, "message": "代理地址不能为空"}
-    if not (0 < port < 65536):
-        return {"ok": False, "message": "端口需在 1–65535"}
-    if any((o.get("host"), o.get("port")) == (host, port) for o in cfg.get("outlets", [])):
-        return {"ok": False, "message": "这个地址已经在池里"}
+def validated(cfg, body, oid=None):
+    host = str(body.get("host") or "").strip().lower()
+    port = str(body.get("port") or "")
+    scheme = str(body.get("type") or "http").lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", host) or ".." in host:
+        raise ValueError("请填写 IPv4 地址或域名，不含协议和端口")
+    if re.fullmatch(r"[0-9.]+", host):
+        try:
+            socket.inet_pton(socket.AF_INET, host)
+        except OSError:
+            raise ValueError("IPv4 地址格式不正确") from None
+    if not re.fullmatch(r"[0-9]{1,5}", port) or not 0 < int(port) < 65536:
+        raise ValueError("端口需在 1–65535")
+    if scheme not in ("http", "socks5"):
+        raise ValueError("仅支持 HTTP 和 SOCKS5")
+    for item in cfg["outlets"]:
+        if item["id"] != oid and (item["host"].lower(), item["port"]) == (host, int(port)):
+            raise ValueError("这个地址已经在池里")
+    user, pwd = str(body.get("user") or "").strip(), str(body.get("pass") or "")
+    if pwd and not user:
+        raise ValueError("请输入用户名")
+    if max(len(user.encode()), len(pwd.encode())) > 255:
+        raise ValueError("用户名或密码过长")
+    return {"type": scheme, "host": host, "port": int(port), "user": user, "pass": pwd,
+            "label": str(body.get("label") or "").strip() or host, "kind": "manual"}
 
-    base = "r"; n = 1
-    ids = {o["id"] for o in cfg.get("outlets", [])}
-    while f"{base}{n}" in ids:
+
+def add(cfg: dict, body: dict) -> dict:
+    ids = {o["id"] for o in cfg["outlets"]}
+    n = 1
+    while f"r{n}" in ids:
         n += 1
-    o = {"id": f"{base}{n}", "type": (body.get("type") or "http").lower(),
-         "host": host, "port": port, "user": (body.get("user") or "").strip(),
-         "pass": body.get("pass") or "", "label": label,
-         "node": "", "ms": None, "egress": "", "kind": "manual"}
-    cfg.setdefault("outlets", []).append(o)
-    _save(cfg)
-    return {"ok": True, "id": o["id"]}
+    oid = f"r{n}"
+    o = {"id": oid, **validated(cfg, body)}
+    cfg["outlets"].append(o)
+    normalize(cfg)
+    paths.save_config(cfg)
+    return {"ok": True, "id": oid}
 
 
 def update(cfg: dict, oid: str, body: dict) -> dict:
-    o = next((x for x in cfg.get("outlets", []) if x["id"] == oid), None)
+    o = next((x for x in cfg["outlets"] if x["id"] == oid), None)
     if not o:
         return {"ok": False, "message": "出口不存在"}
-    for k in ("label", "host", "user", "pass", "type"):
-        if k in body:
-            o[k] = body[k]
-    if "port" in body:
-        o["port"] = int(body["port"] or 0)
-    relay.stop(oid)                              # 参数变了必须重建
-    _save(cfg)
+    o.update(validated(cfg, {**o, **body}, oid))
+    o.update(node="", ms=None, egress="")
+    normalize(cfg)
+    paths.save_config(cfg)
     return {"ok": True}
 
 
@@ -153,6 +162,6 @@ def remove(cfg: dict, oid: str) -> dict:
         if a.get("outlet") == oid:
             a["outlet"] = None
             a["enabled"] = False
-    relay.stop(oid)
-    _save(cfg)
+    cfg["removedOutlets"] = sorted(set(cfg.get("removedOutlets", [])) | {oid})
+    paths.save_config(cfg)
     return {"ok": True}

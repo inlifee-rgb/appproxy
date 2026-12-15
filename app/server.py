@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import asdict
@@ -17,16 +19,19 @@ from urllib.parse import urlparse, parse_qs
 
 import psutil
 
-from . import core
+from . import core, gemini, icons, runtime
 
-from app import paths
+from app import paths, autostart, outlets as om
 
 ROOT = paths.resource_dir()
 WEB = paths.web_dir()
 CONFIG = paths.config_path()
 PORT = 18105
 
-_lock = threading.Lock()
+_lock = threading.RLock()
+last_activity = time.monotonic()
+painted = threading.Event()
+guard_status = "stopped"
 _hits: list = []          # 最近请求（诊断"页面到底有没有加载"）
 
 
@@ -42,7 +47,10 @@ _warm_started = False
 def _watched_names() -> set[str]:
     try:
         cfg = load_config()
-        return {(a.get("exe") or "").lower() for a in cfg.get("apps", []) if a.get("exe")}
+        names = {a["exe"].lower() for a in cfg.get("apps", []) if a.get("exe")}
+        if "gemini.exe" in names:
+            names.update(("msedge.exe", "chrome.exe"))
+        return names | core.WEB_HELPERS
     except Exception:                                  # noqa: BLE001
         return set()
 
@@ -73,78 +81,70 @@ def start_warm() -> None:
 def snapshot_cached():
     """优先读缓存；缓存还没就绪时才同步扫一次。"""
     start_warm()
-    if not _snap["procs"]:
+    if not _snap["t"] or time.time() - _snap["t"] > 6:
         procs, conns = core.snapshot(_watched_names())
         _snap.update({"t": time.time(), "procs": procs, "conns": conns})
     return _snap["procs"], _snap["conns"]
 
 
 def load_config() -> dict:
-    with CONFIG.open(encoding="utf-8") as f:
-        cfg = json.load(f)
-    from app import outlets as om
-    if om.normalize(cfg):                     # 旧配置补 host / type / user / pass / kind
-        save_config(cfg)
-    return cfg
+    with _lock:
+        cfg = json.loads(CONFIG.read_text(encoding="utf-8-sig"))
+        if not isinstance(cfg, dict) or not all(isinstance(cfg.get(k), list) for k in ("apps", "outlets")):
+            raise ValueError("配置必须包含应用和出口列表")
+        changed = om.normalize(cfg)
+        # 旧开关曾写入虚构的 follow。仅在唯一可用本地出口时恢复原有开启意图。
+        if any(a.get("outlet") == "follow" for a in cfg["apps"]) and not outlet_by_id(cfg, "follow"):
+            local = [o for o in cfg["outlets"] if om.is_local(o) and _reachable(o)]
+            if len(local) == 1:
+                for a in cfg["apps"]:
+                    if a.get("enabled") and a.get("outlet") == "follow":
+                        a["outlet"] = local[0]["id"]
+                        changed = True
+        if changed:
+            paths.save_config(cfg)
+        return paths.current_packages(cfg)
 
 
 def bootstrap() -> None:
-    """首次/换机器运行时的自动配置：朋友不需要填任何东西。
-
-    - 出口：若所有端口都不通，扫本机常见代理端口，把能出网的写进配置
-    - 应用：把本机实际装了的常见应用列出来（路径找得到才算）
-    """
     cfg = load_config()
-    changed = False
-
-    from app import outlets as om
-    manual = [o for o in cfg.get("outlets", []) if o.get("kind") == "manual"]
-    usable = [o for o in cfg.get("outlets", [])
-              if _tcp_ok(om.probe_target(o)[1], om.probe_target(o)[0])]
-    # 手动加的出口（住宅代理等）永远不覆盖；只在池子里根本没有可用本地端口时才自动发现
-    if not usable and not manual:
+    found = []
+    if not any(o.get("kind") == "manual" or _reachable(o) for o in cfg["outlets"]):
         found = core.autodetect_outlets()
-        if found:
-            kept = [o for o in cfg.get("outlets", [])
-                    if o["port"] not in {f["port"] for f in found}]
-            cfg["outlets"] = found + kept
+    # 自动发现期间用户仍可操作。重新读取，保留直连、删除和刚保存的选择。
+    with _lock:
+        cfg = load_config()
+        known = {o["id"] for o in cfg["outlets"]} | set(cfg.get("removedOutlets", []))
+        added = [o for o in found if o["id"] not in known and not any(
+            om.is_local(x) and x["port"] == o["port"] for x in cfg["outlets"])]
+        cfg["outlets"] = added + cfg["outlets"]
+        changed = bool(added)
+        om.normalize(cfg)
+        have = {a["id"]: a for a in cfg["apps"]}
+        first = next((o["id"] for o in cfg["outlets"] if _reachable(o)), None)
+        for aid, name, exe, candidates in core.APP_CANDIDATES:
+            if aid in cfg.get("removedApps", []):
+                continue
+            path = next((core.expand(c) for c in candidates if Path(core.expand(c)).is_file()
+                         and Path(c).name.lower() == exe.lower()), None)
+            if not path or any((a.get("path") or "").lower() == path.lower() for a in cfg["apps"]):
+                continue
+            if aid in have:
+                if not have[aid].get("path"):
+                    have[aid]["path"] = path
+                    changed = True
+                continue
+            cfg["apps"].append({"id": aid, "name": name, "exe": exe, "path": path,
+                                "outlet": first, "enabled": bool(first)})
             changed = True
-
-    have = {a["id"]: a for a in cfg.get("apps", [])}
-    for aid, name, exe, cands in core.APP_CANDIDATES:
-        if aid in have:
-            # 已有但路径是空的（换机器/重装），补全
-            if not have[aid].get("path"):
-                p = next((core.expand(c) for c in cands if Path(core.expand(c)).exists()), None)
-                if p:
-                    have[aid]["path"] = p
-                    changed = True
-            continue
-        p = next((core.expand(c) for c in cands if Path(core.expand(c)).exists()), None)
-        if not p:
-            continue
-        cfg["apps"].append({"id": aid, "name": name, "exe": exe, "path": p,
-                            "outlet": None, "enabled": False})
-        changed = True
-
-    # 开箱即用：有可用出口就把发现的应用直接挂上，朋友打开就能看到"已生效"
-    if cfg.get("apps"):
-        usable = [o for o in cfg.get("outlets", []) if _tcp_ok(o["port"])]
-        if usable:
-            first = usable[0]["id"]
-            for a in cfg["apps"]:
-                if not a.get("outlet"):
-                    a["outlet"] = first
-                    a["enabled"] = True
-                    changed = True
-
-    if changed:
-        save_config(cfg)
+        if changed:
+            paths.save_config(cfg)
+            _snap["t"] = 0
 
 
-def save_config(cfg: dict) -> None:
-    with CONFIG.open("w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
+def _reachable(o):
+    host, port = om.probe_target(o)
+    return _tcp_ok(port, host)
 
 
 def outlet_by_id(cfg: dict, oid: str | None) -> dict | None:
@@ -157,48 +157,85 @@ def build_state() -> dict:
     """前端一次拉全量：应用 + 出口 + 全局环境。"""
     cfg = load_config()
     procs_by_name, conns = snapshot_cached()
+    master = cfg.get("ui", {}).get("master", True)
     apps = []
-    for a in cfg["apps"]:
-        procs = procs_by_name.get((a.get("exe") or "").lower(), [])
-        o = outlet_by_id(cfg, a.get("outlet"))
-        port = o["port"] if o else None
-        ev = core.evidence_from(conns, [p.pid for p in procs], port) if procs else None
-        apps.append({
-            "id": a["id"],
-            "name": a["name"],
-            "exe": a["exe"],
-            "path": a.get("path") or (procs[0].path if procs else ""),
-            "enabled": bool(a.get("enabled")),
-            "outlet": a.get("outlet"),
-            "port": port,
-            "engine": core.ENGINE_LABEL.get(core.inject_kind(a.get("exe") or ""), "未知"),
-            "procCount": len(procs),
-            "pids": [p.pid for p in procs],
-            "command": " ".join(core.build_command(
-                a.get("path") or (procs[0].path if procs else a.get("exe") or ""), port)),
-            "evidence": asdict(ev) if ev else None,
-        })
-    # 出口：只做 TCP 快探，延迟另由 /api/probe 触发，避免每次刷新都打外网
-    from app import outlets as outlets_mod
     outlets = []
     for o in cfg["outlets"]:
-        host, pport = outlets_mod.probe_target(o)
-        eff = outlets_mod.effective(cfg, o)
+        eff = om.endpoint(o)
+        tcp = _reachable(o)
+        ready = not eff["viaRelay"] or bool(om.effective(cfg, o))
         outlets.append({
-            **o,
-            "ok": _tcp_ok(pport, host),
-            "tcp": _tcp_ok(pport, host),
-            "addr": outlets_mod.describe(o),
-            "useHost": (eff or {}).get("host"),
-            "usePort": (eff or {}).get("port"),
-            "viaRelay": (eff or {}).get("viaRelay", False),
-            "scheme": (eff or {}).get("scheme"),
+            "id": o["id"], "label": o.get("label") or o["host"], "type": o["type"],
+            "host": o["host"], "port": o["port"], "tcp": tcp, "ok": tcp and ready,
+            "addr": om.describe(o), "useHost": eff["host"], "usePort": eff["port"],
+            "viaRelay": eff["viaRelay"], "relayReady": ready, "scheme": eff["scheme"],
         })
+    for a in cfg["apps"]:
+        procs = core.matching(a, procs_by_name.get(a["exe"].lower(), []))
+        o = outlet_by_id(cfg, a.get("outlet")) if master and a.get("enabled") else None
+        eff = om.endpoint(o) if o else {}
+        host, port = eff.get("host", "127.0.0.1"), eff.get("port")
+        path = a.get("path") or ""
+        kind = core.inject_kind(path or a["exe"])
+        web = kind == "gemini" and bool(port)
+        native_count = len(procs)
+        if web:
+            browser = gemini.browser()
+            args = gemini.command(browser, eff)
+            candidates = procs_by_name.get(Path(browser).name.lower(), [])
+            procs, _ = gemini.partition([p for p in candidates if Path(p.path) == Path(browser)])
+        else:
+            args = core.build_command(path or a["exe"], port, host, eff.get("scheme"))
+        pids = [p.pid for p in procs]
+        helpers = core.web_children(procs, procs_by_name)
+        network_pids = pids + [p.pid for p in helpers]
+        ev = core.evidence_from(conns, network_pids, port, host) if pids else None
+        chromium = kind == "chromium" or web
+        mains = core.main_processes(procs) if chromium else procs
+        # 只传判断结果，不把现有进程命令行交给前端。
+        manual = kind == "chromium" and not core.can_auto_restart(path)
+        needs_restart = bool(port and chromium and args and not (ev and ev.to_port)
+                             and (not manual or (ev and ev.direct)) and any(
+            p.cmdline and args[1] not in p.args for p in mains))
+        generic = kind in ("auto", "env", "jvm")
+        if generic and port and pids and not ev.to_port:
+            needs_restart = not core.launched_for(path, procs, f"{eff['scheme']}://{host}:{port}")
+        engine = core.ENGINE_LABEL[kind]
+        if kind == "auto":
+            if any(p.exe.lower() == "msedgewebview2.exe" for p in helpers):
+                engine = "WebView2 + 环境变量"
+            elif any(p.exe.lower() == "qtwebengineprocess.exe" for p in helpers):
+                engine = "Qt WebEngine + 环境变量"
+        name = a["name"]
+        if path and name.lower() == "claude" and a["exe"].lower() == "claude.exe":
+            name = core.display_name(path)
+        apps.append({
+            "id": a["id"], "name": name, "exe": a["exe"], "path": path,
+            "iconKey": icons.register(path),
+            "enabled": bool(a.get("enabled")), "outlet": a.get("outlet"), "port": port,
+            "engine": engine, "generic": generic, "helperCount": len(helpers),
+            "webApp": web, "nativeCount": native_count if web else None,
+            "needsRestart": needs_restart, "manualOnly": manual,
+            "monitorOnly": kind == "hijack",
+            "mainPids": [p.pid for p in mains],
+            "procCount": len(pids), "pids": pids,
+            "command": subprocess.list2cmdline(args),
+            "evidence": asdict(ev) if ev else None,
+        })
+    startup = autostart.is_enabled()
+    status = guard_status
+    if getattr(sys, "frozen", False):
+        if runtime.active("background"):
+            status = "running"
+        elif status == "running":
+            status = "stopped"
     return {
         "apps": apps,
         "outlets": outlets,
         "env": env_flags(),
-        "ui": cfg.get("ui", {}),
+        "ui": {**cfg.get("ui", {}), "master": master, "autostart": startup,
+               "otherStartup": bool(autostart.registered()) and not startup},
+        "guard": status, "trayReady": runtime.active("tray"),
         "apiPort": PORT,
         "version": core_version(),
     }
@@ -310,16 +347,39 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _body(self) -> dict:
+        if self.headers.get_content_type() != "application/json":
+            raise ValueError("需要 JSON 请求")
         n = int(self.headers.get("Content-Length") or 0)
-        if not n:
-            return {}
-        try:
-            return json.loads(self.rfile.read(n).decode("utf-8"))
-        except ValueError:
-            return {}
+        if n < 1 or n > 65536:
+            raise ValueError("请求长度无效")
+        body = json.loads(self.rfile.read(n))
+        if not isinstance(body, dict):
+            raise ValueError("需要 JSON 对象")
+        return body
 
     # -------------------------------------------------- 路由
+    def _dispatch(self, handler):
+        global last_activity
+        try:
+            host = self.headers.get("Host", "")
+            allowed = {f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")}
+            if host not in allowed or self.headers.get("Origin") not in (None, "http://" + host):
+                return self._json({"ok": False, "message": "仅支持本地界面访问"}, 403)
+            last_activity = time.monotonic()
+            return handler()
+        except (ConnectionError, BrokenPipeError):
+            pass
+        except json.JSONDecodeError:
+            self._json({"ok": False, "message": "JSON 格式错误，请检查配置后重试"}, 400)
+        except ValueError as e:
+            self._json({"ok": False, "message": str(e)}, 400)
+        except (OSError, KeyError, TypeError, AttributeError, OverflowError) as e:
+            self._json({"ok": False, "message": f"操作失败，请检查本地配置 ({type(e).__name__})"}, 500)
+
     def do_GET(self):
+        self._dispatch(self._get)
+
+    def _get(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         p = u.path
@@ -330,9 +390,32 @@ class Handler(BaseHTTPRequestHandler):
 
         if p == "/api/state":
             return self._json(build_state())
+        if p.startswith("/api/icon/"):
+            key = p.removeprefix("/api/icon/")
+            data = icons.lookup(key)
+            if data is None:
+                self.send_response(204)
+            else:
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "private, max-age=3600")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            if data:
+                self.wfile.write(data)
+            return
         if p == "/api/probe":
-            port = int(q.get("port", ["7897"])[0])
-            return self._json(asdict(core.probe_port(port)))
+            cfg = load_config()
+            o = outlet_by_id(cfg, q.get("id", [""])[0])
+            if not o:
+                return self._json({"message": "找不到出口"}, 404)
+            eff = om.effective(cfg, o)
+            if not eff:
+                return self._json({"message": "认证中转尚未就绪"}, 503)
+            result = core.probe_port(eff["port"], host=eff["host"], scheme=eff["scheme"])
+            _tcp_cache.pop(om.probe_target(o), None)
+            return self._json(asdict(result))
         if p == "/api/hits":
             return self._json({"hits": _hits[-30:]})
 
@@ -346,21 +429,21 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/candidates":
             cfg = load_config()
             have = {(a.get("path") or "").lower() for a in cfg.get("apps", []) if a.get("path")}
-            return self._json({
-                "running": core.running_candidates(have),
-                "installed": core.installed_candidates(have),
-            })
+            groups = {"running": core.running_candidates(have),
+                      "installed": core.installed_candidates(have)}
+            for candidates in groups.values():
+                for item in candidates:
+                    item["iconKey"] = icons.register(item["path"])
+            return self._json(groups)
 
         if p == "/api/evidence":
             aid = q.get("appId", [""])[0]
-            cfg = load_config()
-            a = next((x for x in cfg["apps"] if x["id"] == aid), None)
-            if not a:
+            app = next((a for a in build_state()["apps"] if a["id"] == aid), None)
+            if not app:
                 return self._json({"error": "unknown app"}, 404)
-            procs = core.find_processes(a["exe"])
-            o = outlet_by_id(cfg, a.get("outlet"))
-            return self._json(asdict(core.connections_for_pids(
-                [x.pid for x in procs], o["port"] if o else None)))
+            return self._json(app["evidence"] or asdict(core.ConnEvidence(0)))
+        if p == "/favicon.ico":
+            return self._file(WEB / "miao-cat.svg")
         if p in ("/", "/index.html"):
             return self._file(WEB / "index.html")
         # 静态资源
@@ -371,74 +454,117 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"error": "forbidden"}, 403)
 
     def do_POST(self):
+        self._dispatch(self._post)
+
+    def _post(self):
         u = urlparse(self.path)
         p = u.path
         body = self._body()
 
+        if p == "/api/service/start":
+            from app import shell
+            with _lock:
+                shell.ensure_daemon()
+                return self._json({"ok": guard_status == "running", "message": "请检查现有守护状态"})
+
         if p == "/api/outlets/add":
             with _lock:
-                from app import outlets as om
                 return self._json(om.add(load_config(), body))
 
         if p == "/api/outlets/update":
             with _lock:
-                from app import outlets as om
                 return self._json(om.update(load_config(), body.get("id") or "", body))
 
         if p == "/api/outlets/remove":
             with _lock:
-                from app import outlets as om
                 return self._json(om.remove(load_config(), body.get("id") or ""))
 
-        if p == "/api/launch":
-            with _lock:
-                cfg = load_config()
-                a = next((x for x in cfg["apps"] if x["id"] == body.get("appId")), None)
-                if not a:
-                    return self._json({"ok": False, "message": "unknown app"}, 404)
-                o = outlet_by_id(cfg, body.get("outlet") or a.get("outlet"))
-                path = a.get("path") or (core.find_processes(a["exe"]) or [None])[0]
-                path = path.path if hasattr(path, "path") else (a.get("path") or "")
-                if not path:
-                    return self._json({"ok": False, "message": "未配置 exe 路径"})
-                from app import outlets as om
-                eff = om.effective(cfg, o) if o else None
-                res = core.launch_with_outlet(
-                    path, (eff or {}).get("port"),
-                    host=(eff or {}).get("host", "127.0.0.1"),
-                    ptype=(eff or {}).get("scheme", "http"))
-                return self._json(asdict(res))
-
-        if p == "/api/outlet":
-            with _lock:
-                cfg = load_config()
-                a = next((x for x in cfg["apps"] if x["id"] == body.get("appId")), None)
-                if not a:
-                    return self._json({"ok": False}, 404)
-                a["outlet"] = body.get("outlet")
-                a["enabled"] = bool(body.get("outlet"))
-                save_config(cfg)
+        if p == "/api/ready":
+            painted.set()
             return self._json({"ok": True})
 
-        if p == "/api/kill":
+        if p == "/api/settings":
+            with _lock:
+                cfg = load_config()
+                ui = cfg.setdefault("ui", {})
+                if "master" in body and isinstance(body["master"], bool):
+                    ui["master"] = body["master"]
+                elif body.get("probeIntervalMs") in (5000, 10000, 30000):
+                    ui["probeIntervalMs"] = body["probeIntervalMs"]
+                elif isinstance(body.get("autostart"), bool):
+                    enabled = body["autostart"]
+                    if not (autostart.enable() if enabled else autostart.disable()):
+                        raise ValueError("无法写入开机启动设置")
+                    ui["autostart"] = enabled
+                else:
+                    raise ValueError("设置值无效")
+                paths.save_config(cfg)
+            return self._json({"ok": True})
+
+        if p in ("/api/launch", "/api/kill", "/api/outlet"):
             with _lock:
                 cfg = load_config()
                 a = next((x for x in cfg["apps"] if x["id"] == body.get("appId")), None)
                 if not a:
-                    return self._json({"ok": False}, 404)
-                killed = []
-                for proc in core.find_processes(a["exe"]):
-                    try:
-                        psutil.Process(proc.pid).terminate()
-                        killed.append(proc.pid)
-                    except (psutil.NoSuchProcess, psutil.AccessDenied):
-                        pass
-            return self._json({"ok": True, "killed": killed})
+                    return self._json({"ok": False, "message": "应用不存在"}, 404)
+                if p == "/api/outlet":
+                    oid = body.get("outlet")
+                    if oid is not None and not outlet_by_id(cfg, oid):
+                        raise ValueError("出口不存在，请重新选择")
+                    a.update(outlet=oid, enabled=bool(oid))
+                    paths.save_config(cfg)
+                    return self._json({"ok": True})
+            enabled = cfg.get("ui", {}).get("master", True) and a.get("enabled")
+            if (p == "/api/launch" and "expectedOutlet" in body
+                    and body["expectedOutlet"] != (a.get("outlet") if enabled else None)):
+                raise ValueError("出口设置已变化，请刷新后重试")
+            web = enabled and core.inject_kind(a.get("path") or a["exe"]) == "gemini"
+            if web:
+                if p != "/api/launch" or body.get("webApp") is not True:
+                    raise ValueError("请在应用详情中打开独立网页版，原生客户端保持不变")
+                o = outlet_by_id(cfg, a.get("outlet"))
+                eff = om.effective(cfg, o) if o else None
+                if not eff or not _reachable(o):
+                    raise ValueError("出口不可用，请先检查代理")
+                res = gemini.launch(eff)
+                _snap["t"] = 0
+                return self._json(asdict(res))
+            if body.get("webApp"):
+                raise ValueError("应用模式已变化，请刷新后重试")
+            procs = core.matching(a)
+            confirmed = body.get("pids", [])
+            if (p == "/api/launch" and core.inject_kind(a.get("path") or a["exe"]) == "chromium"
+                    and "mainPids" in body):
+                procs = core.main_processes(procs)
+                confirmed = body["mainPids"]
+            if sorted(confirmed) != sorted(x.pid for x in procs):
+                raise ValueError("运行状态已变化，请刷新后重试")
+            if p == "/api/kill":
+                if not procs:
+                    raise ValueError("当前没有运行中的进程")
+                killed = core.terminate_selected(procs)
+                _snap["t"] = 0
+                return self._json({"ok": len(killed) == len(procs), "killed": killed,
+                                   "message": f"已结束 {len(killed)} / {len(procs)} 个进程"})
+            eff = {}
+            if enabled:
+                o = outlet_by_id(cfg, a.get("outlet"))
+                eff = om.effective(cfg, o) if o else None
+                if not eff or not _reachable(o):
+                    raise ValueError("出口不可用，原进程保持不变")
+            res = core.launch_with_outlet(a.get("path") or "", eff.get("port"),
+                                          host=eff.get("host", "127.0.0.1"),
+                                          ptype=eff.get("scheme", "http"),
+                                          kill_existing=bool(procs), expected=procs)
+            _snap["t"] = 0
+            return self._json(asdict(res))
 
         if p == "/api/update/apply":
             from app import update
             res = update.apply(body.get("url") or "")
             if res.get("ok"):
+                from app import guard
+                guard.request_exit()
                 # 让批处理能替换文件：本进程稍后退出
                 threading.Timer(0.8, lambda: os._exit(0)).start()
             return self._json(res)
@@ -446,25 +572,33 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/apps/add":
             with _lock:
                 cfg = load_config()
-                path = (body.get("path") or "").strip()
-                if not path or not Path(path).exists():
+                path = (body.get("path") or "").strip().strip(chr(34))
+                if not Path(path).is_absolute() or Path(path).suffix.lower() != ".exe" or not Path(path).is_file():
                     return self._json({"ok": False, "message": "exe 路径无效"})
+                if Path(path).name.lower() == "appproxy.exe":
+                    return self._json({"ok": False, "message": "无需添加 AppProxy 自身"})
                 if any((a.get("path") or "").lower() == path.lower() for a in cfg["apps"]):
                     return self._json({"ok": False, "message": "已在列表中"})
                 aid = Path(path).stem.lower().replace(" ", "-")
                 base, n = aid, 2
                 while any(a["id"] == aid for a in cfg["apps"]):
                     aid = f"{base}{n}"; n += 1
-                usable = [o for o in cfg.get("outlets", []) if _tcp_ok(o["port"])]
+                chosen = None
+                if core.inject_kind(path) != "hijack":
+                    chosen = next((o["id"] for o in cfg["outlets"]
+                                   if _reachable(o) and om.effective(cfg, o)), None)
+                    if not chosen and len(cfg["outlets"]) == 1:
+                        chosen = cfg["outlets"][0]["id"]
                 cfg["apps"].append({
                     "id": aid,
                     "name": body.get("name") or Path(path).stem,
                     "exe": Path(path).name,
                     "path": path,
-                    "outlet": usable[0]["id"] if usable else None,
-                    "enabled": bool(usable),
+                    "outlet": chosen,
+                    "enabled": bool(chosen),
                 })
-                save_config(cfg)
+                paths.save_config(cfg)
+                _snap["t"] = 0
             return self._json({"ok": True, "id": aid})
 
         if p == "/api/apps/remove":
@@ -475,7 +609,9 @@ class Handler(BaseHTTPRequestHandler):
                 cfg["apps"] = [a for a in cfg["apps"] if a["id"] != aid]
                 if len(cfg["apps"]) == before:
                     return self._json({"ok": False, "message": "未找到"})
-                save_config(cfg)
+                cfg["removedApps"] = sorted(set(cfg.get("removedApps", [])) | {aid})
+                paths.save_config(cfg)
+                _snap["t"] = 0
             return self._json({"ok": True})
 
         return self._json({"error": "not found"}, 404)
@@ -486,7 +622,7 @@ def serve(port: int = PORT, block: bool = True):
     if block:
         httpd.serve_forever()
     else:
-        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t = threading.Thread(target=httpd.serve_forever, args=(0.05,), daemon=True)
         t.start()
         return httpd
 

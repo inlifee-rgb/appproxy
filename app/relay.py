@@ -20,7 +20,7 @@ import select
 import socket
 import struct
 import threading
-from typing import Callable
+from urllib.parse import urlsplit
 
 BUFSIZE = 1 << 16
 
@@ -54,19 +54,29 @@ def _read_until(sock: socket.socket, marker: bytes, limit: int = 65536) -> bytes
 
 # ---------------------------------------------------------------- SOCKS5
 
+def _exact(sock, length):
+    data = bytearray()
+    while len(data) < length:
+        chunk = sock.recv(length - len(data))
+        if not chunk:
+            raise ConnectionError("中转握手中断")
+        data.extend(chunk)
+    return bytes(data)
+
+
 def _socks5_handshake(sock: socket.socket, user: str, pwd: str) -> bool:
     if user:
         sock.sendall(b"\x05\x02\x00\x02")
     else:
         sock.sendall(b"\x05\x01\x00")
-    resp = sock.recv(2)
+    resp = _exact(sock, 2)
     if len(resp) < 2 or resp[0] != 5:
         return False
     if resp[1] == 0x02:                       # 服务端要求用户名密码
         u = user.encode()
         p = pwd.encode()
         sock.sendall(b"\x01" + bytes([len(u)]) + u + bytes([len(p)]) + p)
-        ok = sock.recv(2)
+        ok = _exact(sock, 2)
         return len(ok) == 2 and ok[1] == 0
     return resp[1] == 0x00
 
@@ -79,8 +89,14 @@ def _socks5_connect(sock: socket.socket, host: str, port: int) -> bool:
         h = host.encode()
         addr = b"\x03" + bytes([len(h)]) + h
     sock.sendall(b"\x05\x01\x00" + addr + struct.pack(">H", port))
-    resp = sock.recv(10)
-    return len(resp) >= 2 and resp[1] == 0x00
+    resp = _exact(sock, 4)
+    if resp[:2] != b"\x05\x00":
+        return False
+    length = _exact(sock, 1)[0] if resp[3] == 3 else {1: 4, 4: 16}.get(resp[3])
+    if not length:
+        return False
+    _exact(sock, length + 2)
+    return True
 
 
 # ---------------------------------------------------------------- 中转
@@ -140,40 +156,41 @@ class Relay:
             if len(parts) < 2:
                 return
 
-            if parts[0].upper() == "CONNECT":
-                host, _, port_s = parts[1].rpartition(":")
-                port = int(port_s) if port_s.isdigit() else 443
-                up = self._open_upstream(host, port)
-                if not up:
-                    cli.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
-                    return
-                cli.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-                cli.settimeout(None)
-                up.settimeout(None)
-                _pipe(cli, up)
-                up.close()
+            headers, _, body = head.partition(b"\r\n\r\n")
+            tunnel = parts[0].upper() == "CONNECT"
+            dest = urlsplit("//" + parts[1] if tunnel else parts[1])
+            if not dest.hostname:
+                return
+            port = dest.port or (443 if tunnel else 80)
+            forward = not tunnel and self.up_type == "http"
+            if forward:
+                up = socket.create_connection((self.up_host, self.up_port), timeout=15)
             else:
-                # 普通 HTTP：把绝对 URI 交给上游，补认证头
-                try:
-                    target = parts[1]
-                    host, _, port_s = target.split("//", 1)[1].partition("/")[0].rpartition(":")
-                    port = int(port_s) if port_s.isdigit() else 80
-                except Exception:
-                    host, port = parts[1], 80
-                up = self._open_upstream(host, port)
-                if not up:
-                    cli.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
-                    return
-                req = head
-                if self.user:
-                    tok = base64.b64encode(f"{self.user}:{self.pwd}".encode()).decode()
-                    req = req.replace(b"\r\n\r\n",
-                                      f"\r\nProxy-Authorization: Basic {tok}\r\n\r\n".encode())
-                up.sendall(req)
+                up = self._open_upstream(dest.hostname, port)
+            if not up:
+                cli.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+                return
+            with up:
+                if tunnel:
+                    cli.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                else:
+                    lines = [line for line in headers.split(b"\r\n")
+                             if not line.lower().startswith((b"proxy-authorization:", b"proxy-connection:", b"connection:"))]
+                    if forward and self.user:
+                        token = base64.b64encode(f"{self.user}:{self.pwd}".encode())
+                        lines.append(b"Proxy-Authorization: Basic " + token)
+                    if not forward:
+                        uri = dest.path or "/"
+                        if dest.query:
+                            uri += "?" + dest.query
+                        lines[0] = f"{parts[0]} {uri} HTTP/1.1".encode("latin1")
+                    lines.append(b"Connection: close")
+                    up.sendall(b"\r\n".join(lines) + b"\r\n\r\n")
+                if body:
+                    up.sendall(body)
                 cli.settimeout(None)
                 up.settimeout(None)
                 _pipe(cli, up)
-                up.close()
         except (OSError, ValueError):
             pass
         finally:
@@ -191,7 +208,8 @@ class Relay:
     def start(self) -> bool:
         try:
             srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             srv.bind(("127.0.0.1", self.listen_port))
             srv.listen(64)
         except OSError:
@@ -223,6 +241,7 @@ def ensure(oid: str, listen_port: int, up_host: str, up_port: int,
             return True
         if cur:
             cur.stop()
+            _relays.pop(oid)
         r = Relay(listen_port, up_host, up_port, up_type, user, pwd)
         if not r.start():
             return False
@@ -244,3 +263,27 @@ def stop_all() -> None:
         _relays.clear()
     for r in items:
         r.stop()
+
+def sync(cfg):
+    """中转只由常驻守护持有，避免关窗断开和两进程抢占端口。"""
+    desired = {o["id"]: o for o in cfg["outlets"] if o.get("user") and o.get("relayPort")}
+    for oid in set(_relays) - desired.keys():
+        stop(oid)
+    for oid, o in desired.items():
+        ensure(oid, o["relayPort"], o["host"], o["port"], o["type"], o["user"], o["pass"])
+
+
+def ready(o):
+    # 只有本程序的守护实例拥有该监听端口时才允许把应用交给它。
+    import psutil
+    from app import win_tcp
+    for row in win_tcp.rows():
+        if row.state == 2 and row.lip == "127.0.0.1" and row.lport == o["relayPort"]:
+            try:
+                owner = psutil.Process(row.pid)
+                return (owner.pid == psutil.Process().pid or
+                        (owner.exe() == psutil.Process().exe()
+                         and any(a in owner.cmdline() for a in ("--daemon", "--tray"))))
+            except psutil.Error:
+                return False
+    return False

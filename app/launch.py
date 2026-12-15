@@ -7,43 +7,36 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 
-from app import core
+from app import core, gemini, outlets, server
 
-ROOT = Path(__file__).resolve().parent.parent
-CONFIG = ROOT / "config.json"
+
+def start_app(app_id: str, *, require_proxy: bool = False) -> core.LaunchResult:
+    """仅启动未运行的应用，每次重读配置，托盘操作不回退到直连。"""
+    cfg = server.load_config()
+    app = next((a for a in cfg["apps"] if a["id"] == app_id), None)
+    if not app:
+        return core.LaunchResult(False, message="应用已移除")
+    eff = {}
+    if app.get("enabled") and cfg.get("ui", {}).get("master", True):
+        outlet = server.outlet_by_id(cfg, app.get("outlet"))
+        eff = outlets.effective(cfg, outlet) if outlet else None
+        if not eff or not server._reachable(outlet):
+            return core.LaunchResult(False, message="出口不可用，请在 AppProxy 中检查配置")
+    elif require_proxy:
+        return core.LaunchResult(False, message="已暂停或切换为直连，请在 AppProxy 中检查配置")
+    if eff and core.inject_kind(app.get("path") or app["exe"]) == "gemini":
+        return gemini.launch(eff)
+    return core.launch_with_outlet(app.get("path") or "", eff.get("port"),
+                                   host=eff.get("host", "127.0.0.1"),
+                                   ptype=eff.get("scheme", "http"))
 
 
 def main() -> int:
     if len(sys.argv) < 2:
         print("usage: python -m app.launch <appId>")
         return 2
-    app_id = sys.argv[1]
-    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
-    app = next((a for a in cfg["apps"] if a["id"] == app_id), None)
-    if not app:
-        print(f"未知应用：{app_id}")
-        return 3
-
-    outlet = next((o for o in cfg["outlets"] if o["id"] == app.get("outlet")), None)
-    port = outlet["port"] if outlet else None
-
-    path = app.get("path") or ""
-    if not path:
-        procs = core.find_processes(app["exe"])
-        path = procs[0].path if procs else ""
-    if not path:
-        print(f"找不到 exe：{app['exe']}")
-        return 4
-
-    if port is not None:
-        probe = core.probe_port(port)
-        if not probe.tcp:
-            print(f"出口 {port} 未监听，拒绝启动（避免挂到一个死端口）")
-            return 5
-
-    res = core.launch_with_outlet(path, port)
+    res = start_app(sys.argv[1])
     print(json.dumps({
         "ok": res.ok, "pids": res.pids,
         "command": res.command, "message": res.message,

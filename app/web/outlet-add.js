@@ -16,11 +16,11 @@
     .find(b => (b.textContent || '').includes('新增出口'));
   if (!btn) return;
 
-  const mask = document.createElement('div');
+  const mask = document.createElement('dialog');
   mask.className = 'op-mask';
   mask.innerHTML = `
     <div class="op-card">
-      <div class="op-hd"><span>新增出口</span><span class="kbd" id="opClose">Esc</span></div>
+      <div class="op-hd"><span>新增出口</span><span class="kbd" id="opClose" role="button" tabindex="0">Esc</span></div>
       <div class="op-body">
         <label class="op-row">
           <span>类型</span>
@@ -61,10 +61,10 @@
 
   const style = document.createElement('style');
   style.textContent = `
-  .op-mask{position:fixed;inset:0;z-index:220;display:none;place-items:center;
-    background:rgba(12,16,20,.42);backdrop-filter:blur(2px)}
+  .op-mask{position:fixed;inset:0;padding:0;border:0;display:none;place-items:center;
+    background:transparent}
   .op-mask.on{display:grid}
-  .op-card{width:430px;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;
+  .op-card{width:min(430px,92vw);max-height:86vh;display:flex;flex-direction:column;overflow:hidden;
     background:var(--panel);border:1px solid var(--line-2);border-radius:5px;
     box-shadow:0 28px 70px -20px rgba(0,0,0,.55)}
   .op-hd{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;
@@ -90,24 +90,36 @@
   document.head.appendChild(style);
   document.body.appendChild(mask);
 
+  let editing = null;
   let type = 'http';
   const $ = s => mask.querySelector(s);
 
-  function open() {
+  function open(o=null) {
+    editing=o;
+    mask.showModal();
     mask.classList.add('on');
+    $('.op-hd span').textContent=o?'编辑出口':'新增出口';
+    $('#opOk').textContent=o?'保存':'添加';
+    $('.op-sub').textContent=o?.viaRelay?'留空保留原认证，填写后替换':'认证信息（可选）';
     $('#opHint').textContent = '';
     $('#opHint').className = 'op-hint';
-    $('#opHost').value = '';
-    $('#opPort').value = '';
-    $('#opLabel').value = '';
+    $('#opHost').value = o?.host || '';
+    $('#opPort').value = o?.port || '';
+    $('#opLabel').value = o?.label || '';
     $('#opUser').value = '';
     $('#opPass').value = '';
-    type = 'http';
+    type = o?.type || 'http';
     mask.querySelectorAll('#opType button').forEach(b =>
-      b.classList.toggle('act', b.dataset.t === 'http'));
+      b.classList.toggle('act', b.dataset.t === type));
     setTimeout(() => $('#opHost').focus(), 30);
   }
-  function close() { mask.classList.remove('on'); }
+  function close() {
+    mask.classList.remove('on');
+    mask.close();
+    $('#opUser').value=$('#opPass').value='';
+  }
+  mask.addEventListener('cancel',e=>{ e.preventDefault(); close(); });
+  window.editOutlet=open;
 
   function fail(msg) {
     const h = $('#opHint');
@@ -117,36 +129,29 @@
 
   async function submit() {
     const host = $('#opHost').value.trim();
-    const port = parseInt($('#opPort').value, 10);
+    const raw = $('#opPort').value.trim();
+    const port = /^[0-9]{1,5}$/.test(raw)?Number(raw):0;
     if (!host) return fail('请填代理地址');
     if (!port || port < 1 || port > 65535) return fail('端口需在 1–65535');
 
     const okBtn = $('#opOk');
+    if (okBtn.disabled) return;
     okBtn.disabled = true;
-    okBtn.textContent = '添加中…';
-    const res = await fetch('/api/outlets/add', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type, host, port,
-        label: $('#opLabel').value.trim(),
-        user: $('#opUser').value.trim(),
-        pass: $('#opPass').value,
-      }),
-    }).then(r => r.json()).catch(() => ({ ok: false, message: '请求失败' }));
-
-    okBtn.disabled = false;
-    okBtn.textContent = '添加';
-    if (!res.ok) return fail(res.message || '添加失败');
-
-    const h = $('#opHint');
-    h.className = 'op-hint ok';
-    h.textContent = $('#opUser').value.trim()
-      ? '已添加，本地中转自动启用' : '已添加';
-    setTimeout(() => {
+    okBtn.textContent = '保存中…';
+    const body = {type, host, port, label:$('#opLabel').value.trim()};
+    if (editing) body.id = editing.id;
+    if (!editing?.viaRelay || $('#opUser').value || $('#opPass').value) {
+      body.user=$('#opUser').value.trim();
+      body.pass=$('#opPass').value;
+    }
+    try {
+      const result = await api(editing?'outlets/update':'outlets/add',body);
+      probes.delete(body.id||result.id);
       close();
-      if (window.pullNow) window.pullNow();
-      else location.reload();
-    }, 620);
+      await pull();
+      notice(body.id?'已更新出口，已有连接需重启应用':'已添加出口');
+    } catch(e) { fail(e.message); }
+    finally { okBtn.disabled=false; okBtn.textContent=editing?'保存':'添加'; }
   }
 
   btn.addEventListener('click', e => { e.stopPropagation(); open(); });
@@ -161,7 +166,7 @@
     });
   });
   mask.addEventListener('keydown', e => {
-    if (e.key === 'Enter') submit();
+    if (e.key === 'Enter' && e.target.tagName==='INPUT' && !e.isComposing) submit();
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && mask.classList.contains('on')) close();
